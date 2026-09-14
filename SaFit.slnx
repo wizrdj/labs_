@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SaFit.Server.Tests/SaFit.Server.Tests.csproj" />
+  <Project Path="SaFit.Server/SaFit.Server.csproj" />
+</Solution>
