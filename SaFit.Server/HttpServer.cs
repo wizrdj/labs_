@@ -11,6 +11,16 @@ public class HttpServer
     private readonly ProjectState _state = new ProjectState();
     private readonly Router _router = new Router();
     
+    private static string ReasonPhrase(int code)
+    {
+        if (code == 200)
+            return "OK";
+        if (code == 404)
+            return "Not Found";
+        return string.Empty;
+    }
+
+    
 
     public async Task Start()
     {
@@ -39,7 +49,7 @@ public class HttpServer
                 int contentLength = Encoding.UTF8.GetByteCount(response.Body);
 
                 string responseText =
-                    $"HTTP/1.1 {response.StatusCode} \r\n" +
+                    $"HTTP/1.1 {response.StatusCode} {ReasonPhrase(response.StatusCode)}\r\n" +
                     $"Content-Type: {response.ContentType}\r\n" +
                     $"Content-Length: {contentLength}\r\n" +
                     "\r\n" +
