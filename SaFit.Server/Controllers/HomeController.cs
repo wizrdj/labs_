@@ -1,6 +1,7 @@
 namespace SaFit.Server.Controllers;
 using SaFit;
 using SaFit.Server.Models;
+using System.Net;
 
 public class HomeController
 {
@@ -28,7 +29,7 @@ public class HomeController
         string rows = "";
         foreach (var item in state.Items)
         {
-            rows += $"<li>{item.Name} ({item.Category})</li>";
+            rows += $"<li>{WebUtility.HtmlEncode(item.Name)} ({WebUtility.HtmlEncode(item.Category)})</li>";
         }   
         html = html.Replace("{{items}}", rows);
 
