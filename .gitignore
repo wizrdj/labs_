@@ -482,3 +482,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Локальный контекст/план — не часть сдачи
+CLAUDE.md
