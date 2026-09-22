@@ -10,15 +10,29 @@ public class ProjectState
 
     public void AddItem(string name, string category)
     {
-        _items.Add(new WardrobeItem(name, category));
-        UpdatedAt = DateTime.UtcNow;
-    }
-
-    public IReadOnlyList<WardrobeItem> Items => _items;
-    public int Count => _items.Count;
+        lock (_lock)
+        {
+            _items.Add(new WardrobeItem(name, category));
+            UpdatedAt = DateTime.UtcNow;
+        }   
+    }  
+    
+    public IReadOnlyList<WardrobeItem> Items
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _items.ToList();   // ← копия списка, снятая под замком
+            }
+        }
+    }     public int Count => _items.Count;
 
     public bool HasItems()
     {
         return Count > 0;
     }
+    private readonly object _lock = new object();
+    
+    
 }

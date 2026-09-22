@@ -11,6 +11,46 @@ public class HttpServer
     private readonly ProjectState _state = new ProjectState();
     private readonly Router _router = new Router();
     
+    
+    private async Task HandleClientAsync(TcpClient client)
+    {
+        try
+        {
+            NetworkStream stream = client.GetStream();
+
+            string requestText = await ReadRequestAsync(stream);
+
+            if (string.IsNullOrEmpty(requestText))
+                return;
+
+            Console.WriteLine(requestText);
+
+            HttpRequest request = RequestParser.Parse(requestText);
+
+            HttpResponse response = _router.Route(request, _state);
+
+            int contentLength = Encoding.UTF8.GetByteCount(response.Body);
+
+            string responseText =
+                $"HTTP/1.1 {response.StatusCode} {ReasonPhrase(response.StatusCode)}\r\n" +
+                $"Content-Type: {response.ContentType}\r\n" +
+                $"Content-Length: {contentLength}\r\n" +
+                "\r\n" +
+                response.Body;
+
+            byte[] responseBytes = Encoding.UTF8.GetBytes(responseText);
+            await stream.WriteAsync(responseBytes, 0, responseBytes.Length);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Ошибка: {ex.Message}");
+        }
+        finally
+        {
+            client.Close();
+        }
+    }
+    
     private static string ReasonPhrase(int code)
     {
         if (code == 200)
@@ -27,51 +67,18 @@ public class HttpServer
         var listener = new TcpListener(IPAddress.Any, 8080);
         listener.Start();
         Console.WriteLine("Слушаю на 8080...");
-
         while (true)
         {
             TcpClient client = await listener.AcceptTcpClientAsync();
-            try
-            {
-                NetworkStream stream = client.GetStream();
-
-                string requestText = ReadRequest(stream);
-
-                if (string.IsNullOrEmpty(requestText))
-                    continue;
-
-                Console.WriteLine(requestText);
-
-                HttpRequest request = RequestParser.Parse(requestText);
-
-                HttpResponse response = _router.Route(request, _state);
-
-                int contentLength = Encoding.UTF8.GetByteCount(response.Body);
-
-                string responseText =
-                    $"HTTP/1.1 {response.StatusCode} {ReasonPhrase(response.StatusCode)}\r\n" +
-                    $"Content-Type: {response.ContentType}\r\n" +
-                    $"Content-Length: {contentLength}\r\n" +
-                    "\r\n" +
-                    response.Body;
-
-                byte[] responseBytes = Encoding.UTF8.GetBytes(responseText);
-                stream.Write(responseBytes, 0, responseBytes.Length);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Ошибка: {ex.Message}");
-            }
-            finally
-            {
-                client.Close();
-            }
+            _ = HandleClientAsync(client);
         }
+
+        
     }
 
     // Читает ОДИН HTTP-запрос из потока целиком: сначала заголовки (до пустой
     // строки), потом ровно Content-Length байт тела. Возвращает весь запрос текстом.
-    private static string ReadRequest(NetworkStream stream)
+    private static async Task<string> ReadRequestAsync(NetworkStream stream)
     {
         byte[] buffer = new byte[4096];
         var received = new List<byte>();   // сюда копим все прочитанные байты
@@ -80,7 +87,7 @@ public class HttpServer
         int headerEnd = -1;
         while (headerEnd == -1)
         {
-            int read = stream.Read(buffer, 0, buffer.Length);
+            int read = await stream.ReadAsync(buffer, 0, buffer.Length);
             if (read == 0) break;                       // клиент закрыл соединение
             received.AddRange(buffer[..read]);          // добавили прочитанный кусок
 
@@ -103,7 +110,7 @@ public class HttpServer
 
         while (bodyAlready < contentLength)
         {
-            int read = stream.Read(buffer, 0, buffer.Length);
+            int read = await stream.ReadAsync(buffer, 0, buffer.Length);
             if (read == 0) break;
             received.AddRange(buffer[..read]);
             bodyAlready += read;
