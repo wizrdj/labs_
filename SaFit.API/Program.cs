@@ -1,0 +1,45 @@
+using SaFit.API.Extensions;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Инфраструктура ASP.NET
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.EnableAnnotations();
+    options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
+    {
+        Title = "SaFit API",
+        Version = "v1",
+        Description = "Бэкенд SaFit — цифровой гардероб. Лабораторная работа №2."
+    });
+
+    // Подтягиваем /// XML-комментарии контроллеров в Swagger
+    var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
+    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+    if (File.Exists(xmlPath))
+        options.IncludeXmlComments(xmlPath);
+});
+
+// Наши слои — сгруппированы в extension-методы ради чистоты
+builder.Services.AddRepositories(builder.Configuration);
+builder.Services.AddApplicationServices();
+builder.Services.AddValidators();
+
+var app = builder.Build();
+
+// Первым в пайплайне — ловит исключения из всего, что ниже
+app.UseMiddleware<SaFit.API.Middleware.ExceptionHandlingMiddleware>();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseHttpsRedirection();
+app.UseAuthorization();
+app.MapControllers();
+
+app.Run();
