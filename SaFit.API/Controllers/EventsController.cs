@@ -31,6 +31,16 @@ public class EventsController : ControllerBase
         return Ok(page);
     }
 
+    /// <summary>Предстоящие мероприятия (ещё не прошедшие) — бизнес-эндпоинт через IsExpired().</summary>
+    [HttpGet("upcoming")]
+    [SwaggerOperation(Summary = "Предстоящие мероприятия")]
+    [ProducesResponseType(typeof(IEnumerable<EventListDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IEnumerable<EventListDto>>> GetUpcoming()
+    {
+        var items = await _service.GetUpcomingAsync();
+        return Ok(items);
+    }
+
     /// <summary>Мероприятие по идентификатору.</summary>
     [HttpGet("{id:guid}")]
     [SwaggerOperation(Summary = "Мероприятие по Id")]

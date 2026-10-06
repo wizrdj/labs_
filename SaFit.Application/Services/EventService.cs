@@ -32,6 +32,13 @@ public class EventService : IEventService
         return _mapper.Map<IEnumerable<EventListDto>>(items);
     }
 
+    public async Task<IEnumerable<EventListDto>> GetUpcomingAsync()
+    {
+        var items = await _repository.GetAllAsync();
+        var upcoming = items.Where(e => !e.IsExpired()); // ещё не прошедшие — через доменный метод
+        return _mapper.Map<IEnumerable<EventListDto>>(upcoming);
+    }
+
     public async Task<PagedResult<EventListDto>> GetPagedAsync(EventQueryParameters query)
     {
         var items = (await _repository.GetAllAsync()).AsEnumerable();

@@ -8,6 +8,7 @@ namespace SaFit.Application.Interfaces;
 public interface IWardrobeItemService
 {
     Task<IEnumerable<WardrobeItemListDto>> GetAllAsync();
+    Task<IEnumerable<WardrobeItemListDto>> GetByUserAsync(Guid userId);
     Task<PagedResult<WardrobeItemListDto>> GetPagedAsync(WardrobeItemQueryParameters query);
     Task<WardrobeItemResponseDto?> GetByIdAsync(Guid id);
     Task<WardrobeItemResponseDto> CreateAsync(CreateWardrobeItemDto dto);

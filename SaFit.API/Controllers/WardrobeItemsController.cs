@@ -31,6 +31,16 @@ public class WardrobeItemsController : ControllerBase
         return Ok(page);
     }
 
+    /// <summary>Все вещи конкретного пользователя — бизнес-эндпоинт через FindByUserAsync.</summary>
+    [HttpGet("by-user/{userId:guid}")]
+    [SwaggerOperation(Summary = "Вещи пользователя")]
+    [ProducesResponseType(typeof(IEnumerable<WardrobeItemListDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IEnumerable<WardrobeItemListDto>>> GetByUser(Guid userId)
+    {
+        var items = await _service.GetByUserAsync(userId);
+        return Ok(items);
+    }
+
     /// <summary>Одна вещь по идентификатору.</summary>
     [HttpGet("{id:guid}")]
     [SwaggerOperation(Summary = "Вещь по Id")]

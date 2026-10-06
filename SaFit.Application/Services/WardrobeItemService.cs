@@ -34,6 +34,12 @@ public class WardrobeItemService : IWardrobeItemService
         return _mapper.Map<IEnumerable<WardrobeItemListDto>>(items);
     }
 
+    public async Task<IEnumerable<WardrobeItemListDto>> GetByUserAsync(Guid userId)
+    {
+        var items = await _repository.FindByUserAsync(userId);
+        return _mapper.Map<IEnumerable<WardrobeItemListDto>>(items);
+    }
+
     public async Task<PagedResult<WardrobeItemListDto>> GetPagedAsync(WardrobeItemQueryParameters query)
     {
         // старт: берём все вещи, дальше фильтруем/сортируем в памяти

@@ -117,4 +117,20 @@ public class WardrobeItemRepositoryTests
         found.Should().OnlyContain(x => x.UserId == user);
         File.Delete(path);
     }
+
+    [Fact]
+    public async Task Create_is_threadsafe_under_parallel_writes()
+    {
+        var path = TempFile();
+        var repo = new WardrobeItemRepository(path);
+
+        // 20 одновременных создателей. Без семафора read-modify-write гонялись бы и теряли записи.
+        var tasks = Enumerable.Range(0, 20).Select(_ => repo.CreateAsync(NewItem()));
+        await Task.WhenAll(tasks);
+
+        var all = await repo.GetAllAsync();
+        all.Should().HaveCount(20); // ровно 20 — ничего не потерялось
+
+        File.Delete(path);
+    }
 }
