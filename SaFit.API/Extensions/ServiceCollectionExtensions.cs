@@ -14,12 +14,13 @@ namespace SaFit.API.Extensions;
 public static class ServiceCollectionExtensions
 {
     // Репозитории + Options с путём к хранилищу.
-    // Scoped — один экземпляр репозитория на HTTP-запрос.
+    // Singleton — один экземпляр на всё приложение: его SemaphoreSlim должен быть общим,
+    // чтобы замок синхронизировал запись между параллельными HTTP-запросами. Состояния-на-запрос у репозитория нет.
     public static IServiceCollection AddRepositories(this IServiceCollection services, IConfiguration config)
     {
         services.Configure<StorageOptions>(config.GetSection(StorageOptions.SectionName));
 
-        services.AddScoped<IWardrobeItemRepository>(sp =>
+        services.AddSingleton<IWardrobeItemRepository>(sp =>
         {
             // путь к файлу берём из Options, а не хардкодим
             var opts = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
@@ -27,21 +28,21 @@ public static class ServiceCollectionExtensions
             return new WardrobeItemRepository(path);
         });
 
-        services.AddScoped<IEventRepository>(sp =>
+        services.AddSingleton<IEventRepository>(sp =>
         {
             var opts = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
             var path = Path.Combine(opts.DataDirectory, "events.json");
             return new EventRepository(path);
         });
 
-        services.AddScoped<IUserRepository>(sp =>
+        services.AddSingleton<IUserRepository>(sp =>
         {
             var opts = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
             var path = Path.Combine(opts.DataDirectory, "users.json");
             return new UserRepository(path);
         });
 
-        services.AddScoped<IOutfitRepository>(sp =>
+        services.AddSingleton<IOutfitRepository>(sp =>
         {
             var opts = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
             var path = Path.Combine(opts.DataDirectory, "outfits.json");
