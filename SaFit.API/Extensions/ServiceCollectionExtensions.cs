@@ -34,6 +34,20 @@ public static class ServiceCollectionExtensions
             return new EventRepository(path);
         });
 
+        services.AddScoped<IUserRepository>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
+            var path = Path.Combine(opts.DataDirectory, "users.json");
+            return new UserRepository(path);
+        });
+
+        services.AddScoped<IOutfitRepository>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
+            var path = Path.Combine(opts.DataDirectory, "outfits.json");
+            return new OutfitRepository(path);
+        });
+
         return services;
     }
 
@@ -42,6 +56,8 @@ public static class ServiceCollectionExtensions
     {
         services.AddScoped<IWardrobeItemService, WardrobeItemService>();
         services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IOutfitService, OutfitService>();
         services.AddAutoMapper(cfg => cfg.AddMaps(typeof(WardrobeItemProfile).Assembly));
         return services;
     }

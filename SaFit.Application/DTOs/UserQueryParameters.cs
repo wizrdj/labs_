@@ -1,0 +1,16 @@
+using SaFit.Domain;
+
+namespace SaFit.Application.DTOs;
+
+public class UserQueryParameters
+{
+    public int Page { get; set; } = 1;
+    public int PageSize { get; set; } = 10;
+
+    public string? SortBy { get; set; }      // "username" | "name"
+    public string? SortOrder { get; set; }   // "asc" | "desc"
+
+    public string? Search { get; set; }      // поиск по Username и Name
+
+    public UserCategory? Category { get; set; }
+}

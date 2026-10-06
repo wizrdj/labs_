@@ -1,0 +1,75 @@
+using Microsoft.AspNetCore.Mvc;
+using Swashbuckle.AspNetCore.Annotations;
+using SaFit.Application.Common;
+using SaFit.Application.DTOs;
+using SaFit.Application.Interfaces;
+
+namespace SaFit.API.Controllers;
+
+/// <summary>Пользователи SaFit: CRUD, пагинация, поиск по username/имени.</summary>
+[ApiController]
+[Route("api/[controller]")] // => /api/users
+[Produces("application/json")]
+[Tags("Пользователи")]
+public class UsersController : ControllerBase
+{
+    private readonly IUserService _service;
+
+    public UsersController(IUserService service)
+    {
+        _service = service;
+    }
+
+    /// <summary>Список пользователей (страница).</summary>
+    [HttpGet]
+    [SwaggerOperation(Summary = "Список пользователей")]
+    [ProducesResponseType(typeof(PagedResult<UserListDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<UserListDto>>> GetAll([FromQuery] UserQueryParameters query)
+    {
+        return Ok(await _service.GetPagedAsync(query));
+    }
+
+    /// <summary>Пользователь по Id.</summary>
+    [HttpGet("{id:guid}")]
+    [SwaggerOperation(Summary = "Пользователь по Id")]
+    [ProducesResponseType(typeof(UserResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UserResponseDto>> GetById(Guid id)
+    {
+        var item = await _service.GetByIdAsync(id);
+        if (item == null) return NotFound();
+        return Ok(item);
+    }
+
+    /// <summary>Создать пользователя (username уникален).</summary>
+    [HttpPost]
+    [SwaggerOperation(Summary = "Создать пользователя")]
+    [ProducesResponseType(typeof(UserResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<UserResponseDto>> Create(CreateUserDto dto)
+    {
+        var created = await _service.CreateAsync(dto);
+        return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
+    }
+
+    /// <summary>Обновить профиль.</summary>
+    [HttpPut("{id:guid}")]
+    [SwaggerOperation(Summary = "Обновить пользователя")]
+    [ProducesResponseType(typeof(UserResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UserResponseDto>> Update(Guid id, UpdateUserDto dto)
+    {
+        return Ok(await _service.UpdateAsync(id, dto));
+    }
+
+    /// <summary>Удалить пользователя.</summary>
+    [HttpDelete("{id:guid}")]
+    [SwaggerOperation(Summary = "Удалить пользователя")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Delete(Guid id)
+    {
+        await _service.DeleteAsync(id);
+        return NoContent();
+    }
+}
