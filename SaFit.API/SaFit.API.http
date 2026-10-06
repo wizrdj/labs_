@@ -53,3 +53,47 @@ Content-Type: application/json
   "type": 1,
   "date": "2020-01-01T10:00:00Z"
 }
+
+### Пользователи: создать
+POST {{host}}/api/users
+Content-Type: application/json
+
+{
+  "username": "den",
+  "name": "Денис",
+  "birthDate": "2000-01-01T00:00:00Z",
+  "category": 3
+}
+
+### Пользователи: список
+GET {{host}}/api/users?page=1&pageSize=10&sortBy=username
+Accept: application/json
+
+### Образы: сначала создаём вещь (её id переиспользуем в образе)
+# @name createItem
+POST {{host}}/api/wardrobeitems
+Content-Type: application/json
+
+{
+  "userId": "{{userId}}",
+  "photoUrl": "shirt.jpg",
+  "color": "red",
+  "category": 0,
+  "season": 2,
+  "formality": 0
+}
+
+### Образы: создать образ из созданной вещи
+# @name createOutfit
+POST {{host}}/api/outfits
+Content-Type: application/json
+
+{
+  "userId": "{{userId}}",
+  "wardrobeItemIds": ["{{createItem.response.body.$.id}}"],
+  "caption": "Casual Friday"
+}
+
+### Образы: GET по id -> образ вместе со связанными вещами (поле items)
+GET {{host}}/api/outfits/{{createOutfit.response.body.$.id}}
+Accept: application/json
