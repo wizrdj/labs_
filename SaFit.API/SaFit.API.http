@@ -1,6 +1,55 @@
-@SaFit.API_HostAddress = http://localhost:5045
+@host = http://localhost:5199
+@userId = 11111111-1111-1111-1111-111111111111
 
-GET {{SaFit.API_HostAddress}}/weatherforecast/
+### Гардероб: список (пагинация, фильтр, поиск, сортировка)
+GET {{host}}/api/wardrobeitems?page=1&pageSize=10&sortBy=color&sortOrder=desc
 Accept: application/json
 
-###
+### Гардероб: создать вещь
+POST {{host}}/api/wardrobeitems
+Content-Type: application/json
+
+{
+  "userId": "{{userId}}",
+  "photoUrl": "shirt.jpg",
+  "color": "red",
+  "category": 0,
+  "season": 2,
+  "formality": 0
+}
+
+### Гардероб: bulk-создание
+POST {{host}}/api/wardrobeitems/bulk
+Content-Type: application/json
+
+[
+  { "userId": "{{userId}}", "photoUrl": "a.jpg", "color": "blue",  "category": 0, "season": 2, "formality": 0 },
+  { "userId": "{{userId}}", "photoUrl": "b.jpg", "color": "green", "category": 1, "season": 2, "formality": 0 }
+]
+
+### Мероприятия: список с фильтром по диапазону дат
+GET {{host}}/api/events?dateFrom=2026-10-01&dateTo=2027-12-31&sortBy=date
+Accept: application/json
+
+### Мероприятия: создать (дата в будущем)
+POST {{host}}/api/events
+Content-Type: application/json
+
+{
+  "userId": "{{userId}}",
+  "title": "Собеседование",
+  "type": 0,
+  "date": "2026-12-01T10:00:00Z",
+  "dressCode": "smart casual"
+}
+
+### Мероприятия: дата в прошлом -> 400 (валидация)
+POST {{host}}/api/events
+Content-Type: application/json
+
+{
+  "userId": "{{userId}}",
+  "title": "Старое",
+  "type": 1,
+  "date": "2020-01-01T10:00:00Z"
+}

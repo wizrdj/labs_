@@ -1,0 +1,78 @@
+using Microsoft.AspNetCore.Mvc;
+using Swashbuckle.AspNetCore.Annotations;
+using SaFit.Application.Common;
+using SaFit.Application.DTOs;
+using SaFit.Application.Interfaces;
+
+namespace SaFit.API.Controllers;
+
+/// <summary>Мероприятия пользователя: CRUD, пагинация, фильтр по диапазону дат.</summary>
+[ApiController]
+[Route("api/[controller]")] // => /api/events
+[Produces("application/json")]
+[Tags("Мероприятия")]
+public class EventsController : ControllerBase
+{
+    private readonly IEventService _service;
+
+    public EventsController(IEventService service)
+    {
+        _service = service;
+    }
+
+    /// <summary>Список мероприятий с пагинацией, фильтром по типу и диапазону дат, поиском и сортировкой.</summary>
+    /// <remarks>Пример: <c>/api/events?dateFrom=2026-10-01&amp;dateTo=2026-12-31&amp;type=0&amp;sortBy=date</c></remarks>
+    [HttpGet]
+    [SwaggerOperation(Summary = "Список мероприятий (страница)")]
+    [ProducesResponseType(typeof(PagedResult<EventListDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<EventListDto>>> GetAll([FromQuery] EventQueryParameters query)
+    {
+        var page = await _service.GetPagedAsync(query);
+        return Ok(page);
+    }
+
+    /// <summary>Мероприятие по идентификатору.</summary>
+    [HttpGet("{id:guid}")]
+    [SwaggerOperation(Summary = "Мероприятие по Id")]
+    [ProducesResponseType(typeof(EventResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<EventResponseDto>> GetById(Guid id)
+    {
+        var item = await _service.GetByIdAsync(id);
+        if (item == null) return NotFound();
+        return Ok(item);
+    }
+
+    /// <summary>Создать мероприятие.</summary>
+    [HttpPost]
+    [SwaggerOperation(Summary = "Создать мероприятие")]
+    [ProducesResponseType(typeof(EventResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<EventResponseDto>> Create(CreateEventDto dto)
+    {
+        var created = await _service.CreateAsync(dto);
+        return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
+    }
+
+    /// <summary>Полностью обновить мероприятие.</summary>
+    [HttpPut("{id:guid}")]
+    [SwaggerOperation(Summary = "Обновить мероприятие")]
+    [ProducesResponseType(typeof(EventResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<EventResponseDto>> Update(Guid id, UpdateEventDto dto)
+    {
+        var updated = await _service.UpdateAsync(id, dto);
+        return Ok(updated);
+    }
+
+    /// <summary>Удалить мероприятие.</summary>
+    [HttpDelete("{id:guid}")]
+    [SwaggerOperation(Summary = "Удалить мероприятие")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Delete(Guid id)
+    {
+        await _service.DeleteAsync(id);
+        return NoContent();
+    }
+}
