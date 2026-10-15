@@ -1,0 +1,39 @@
+using SaFit.Domain;
+
+namespace SaFit.Infrastructure.Persistence.Configurations;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using SaFit;
+
+
+public class WardrobeItemConfiguration : IEntityTypeConfiguration<WardrobeItem>
+{
+    public void Configure(EntityTypeBuilder<WardrobeItem> builder)
+    {
+        builder.HasKey(b => b.Id);
+
+        builder.Property(b => b.UserId)
+            .IsRequired();
+        
+
+        builder.Property(b => b.PhotoUrl)
+            .IsRequired()
+            .HasMaxLength(2000);
+        
+        builder.Property(b => b.Color)
+            .IsRequired()
+            .HasMaxLength(100);
+        
+        builder.Property(b => b.Category)
+            .HasConversion<string>();
+        
+        builder.Property(b => b.Season)
+            .HasConversion<string>();
+        
+        builder.Property(b => b.Formality)
+            .HasConversion<string>();
+
+        
+    }
+    
+}

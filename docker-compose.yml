@@ -1,0 +1,27 @@
+# PostgreSQL 16 для SaFit (Лаба №3+).
+# Запуск:   docker compose up -d
+# Остановка: docker compose down        (данные остаются в volume)
+# Снести всё: docker compose down -v    (удалит и данные)
+# Логи:     docker compose logs -f postgres
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ***REMOVED***-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ***REMOVED***
+      POSTGRES_USER: ***REMOVED***
+      POSTGRES_PASSWORD: ***REMOVED***
+    ports:
+      - "5432:5432"          # хост:контейнер — API ходит на localhost:5432
+    volumes:
+      - ***REMOVED***-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ***REMOVED*** -d ***REMOVED***"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  ***REMOVED***-pgdata:

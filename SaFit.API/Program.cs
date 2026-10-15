@@ -1,4 +1,8 @@
 using SaFit.API.Extensions;
+using Microsoft.EntityFrameworkCore; 
+using Microsoft.Extensions.Configuration;
+using SaFit;
+using SaFit.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,6 +25,9 @@ builder.Services.AddSwaggerGen(options =>
     if (File.Exists(xmlPath))
         options.IncludeXmlComments(xmlPath);
 });
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
 
 // Наши слои — сгруппированы в extension-методы ради чистоты
 builder.Services.AddRepositories(builder.Configuration);
