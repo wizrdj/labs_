@@ -12,6 +12,7 @@ public interface IAppDbContext
     DbSet<OutfitItem> OutfitItems { get; }
     DbSet<Role> Roles { get; }
     DbSet<UserRole> UserRoles { get; }
+    DbSet<Follow> Follows { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

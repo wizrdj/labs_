@@ -19,6 +19,9 @@ public class User : BaseEntity
     public ICollection<Event> Events { get; private set; } = new List<Event>();
     public ICollection<Outfit> Outfits { get; private set; } = new List<Outfit>();
     public ICollection<UserRole> UserRoles { get; private set; } = new List<UserRole>();
+    public ICollection<Follow> Following { get; private set; } = new List<Follow>();  // кого Я читаю (я здесь Follower)
+    public ICollection<Follow> Followers { get; private set; } = new List<Follow>();  // кто читает МЕНЯ (я здесь Following)
+
 
 
 

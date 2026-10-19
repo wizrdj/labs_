@@ -61,6 +61,21 @@ namespace SaFit.Infrastructure.Migrations
                     b.ToTable("Events");
                 });
 
+            modelBuilder.Entity("SaFit.Domain.Follow", b =>
+                {
+                    b.Property<Guid>("FollowerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FollowingId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("FollowerId", "FollowingId");
+
+                    b.HasIndex("FollowingId");
+
+                    b.ToTable("Follows");
+                });
+
             modelBuilder.Entity("SaFit.Domain.Outfit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -282,6 +297,25 @@ namespace SaFit.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("SaFit.Domain.Follow", b =>
+                {
+                    b.HasOne("SaFit.Domain.User", "Follower")
+                        .WithMany("Following")
+                        .HasForeignKey("FollowerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SaFit.Domain.User", "Following")
+                        .WithMany("Followers")
+                        .HasForeignKey("FollowingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Follower");
+
+                    b.Navigation("Following");
+                });
+
             modelBuilder.Entity("SaFit.Domain.Outfit", b =>
                 {
                     b.HasOne("SaFit.Domain.Event", "Event")
@@ -367,6 +401,10 @@ namespace SaFit.Infrastructure.Migrations
             modelBuilder.Entity("SaFit.Domain.User", b =>
                 {
                     b.Navigation("Events");
+
+                    b.Navigation("Followers");
+
+                    b.Navigation("Following");
 
                     b.Navigation("Outfits");
 

@@ -15,6 +15,7 @@ public class AppDbContext : DbContext, IAppDbContext
       public DbSet<OutfitItem> OutfitItems => Set<OutfitItem>();
       public DbSet<Role> Roles => Set<Role>();
       public DbSet<UserRole> UserRoles => Set<UserRole>();
+      public DbSet<Follow> Follows => Set<Follow>();
       
       protected override void OnModelCreating(ModelBuilder modelBuilder)
       {
