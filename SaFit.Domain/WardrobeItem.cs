@@ -28,7 +28,10 @@ public class WardrobeItem : BaseEntity
     public Category Category { get; private set; }
     public Season Season { get; private set; }
     public Formality Formality { get; private set; }
-    
+
+    // Строки M2M, где эта вещь участвует в образах.
+    public ICollection<OutfitItem> OutfitItems { get; private set; } = new List<OutfitItem>();
+
     public WardrobeItem(Guid userId, string photoUrl, string color, Category category, Season season, Formality formality)
     {
         UserId = userId;

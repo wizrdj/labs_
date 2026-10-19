@@ -9,6 +9,7 @@ public interface IAppDbContext
     DbSet<WardrobeItem> WardrobeItems { get; }
     DbSet<Outfit> Outfits { get; }
     DbSet<Event> Events { get; }
+    DbSet<OutfitItem> OutfitItems { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

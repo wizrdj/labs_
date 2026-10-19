@@ -97,6 +97,24 @@ namespace SaFit.Infrastructure.Migrations
                     b.ToTable("Outfits");
                 });
 
+            modelBuilder.Entity("SaFit.Domain.OutfitItem", b =>
+                {
+                    b.Property<Guid>("WardrobeItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OutfitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.HasKey("WardrobeItemId", "OutfitId");
+
+                    b.HasIndex("OutfitId");
+
+                    b.ToTable("OutfitItems");
+                });
+
             modelBuilder.Entity("SaFit.Domain.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -207,6 +225,25 @@ namespace SaFit.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("SaFit.Domain.OutfitItem", b =>
+                {
+                    b.HasOne("SaFit.Domain.Outfit", "Outfit")
+                        .WithMany("Items")
+                        .HasForeignKey("OutfitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SaFit.Domain.WardrobeItem", "WardrobeItem")
+                        .WithMany("OutfitItems")
+                        .HasForeignKey("WardrobeItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Outfit");
+
+                    b.Navigation("WardrobeItem");
+                });
+
             modelBuilder.Entity("SaFit.Domain.WardrobeItem", b =>
                 {
                     b.HasOne("SaFit.Domain.User", "User")
@@ -223,6 +260,11 @@ namespace SaFit.Infrastructure.Migrations
                     b.Navigation("Outfits");
                 });
 
+            modelBuilder.Entity("SaFit.Domain.Outfit", b =>
+                {
+                    b.Navigation("Items");
+                });
+
             modelBuilder.Entity("SaFit.Domain.User", b =>
                 {
                     b.Navigation("Events");
@@ -230,6 +272,11 @@ namespace SaFit.Infrastructure.Migrations
                     b.Navigation("Outfits");
 
                     b.Navigation("WardrobeItems");
+                });
+
+            modelBuilder.Entity("SaFit.Domain.WardrobeItem", b =>
+                {
+                    b.Navigation("OutfitItems");
                 });
 #pragma warning restore 612, 618
         }
