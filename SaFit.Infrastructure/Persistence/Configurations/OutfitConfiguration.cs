@@ -9,10 +9,16 @@ public class OutfitConfiguration : IEntityTypeConfiguration<Outfit>
     {
         builder.HasKey(x => x.Id);
         
-        builder.Property(x => x.UserId)
-            .IsRequired();
+        builder.HasOne(b => b.User)
+            .WithMany(u => u.Outfits)
+            .HasForeignKey(b => b.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(o => o.Event)
+            .WithMany(e => e.Outfits)
+            .HasForeignKey(o => o.EventId)
+            .OnDelete(DeleteBehavior.SetNull);
         
-        builder.Property(x => x.EventId);
         
         builder.Property(x => x.Caption)
             .IsRequired()

@@ -12,8 +12,10 @@ public class WardrobeItemConfiguration : IEntityTypeConfiguration<WardrobeItem>
     {
         builder.HasKey(b => b.Id);
 
-        builder.Property(b => b.UserId)
-            .IsRequired();
+        builder.HasOne(b => b.User)              // у ЭТОЙ сущности (вещь) — один юзер
+            .WithMany(u => u.WardrobeItems)   // у того юзера — много вещей
+            .HasForeignKey(b => b.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
         
 
         builder.Property(b => b.PhotoUrl)

@@ -10,10 +10,17 @@ public enum UserCategory
 
 public class User : BaseEntity
 {
+    
     public string Username { get; private set; }
     public string Name { get; private set; }
     public DateTime BirthDate { get; private set; }
     public UserCategory Category { get; private set; }
+    public ICollection<WardrobeItem> WardrobeItems { get; private set; } = new List<WardrobeItem>();
+    public ICollection<Event> Events { get; private set; } = new List<Event>();
+    public ICollection<Outfit> Outfits { get; private set; } = new List<Outfit>();
+
+
+
 
     public User(string username, string name, DateTime birthDate, UserCategory category)
     {

@@ -9,8 +9,12 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
     {
         builder.HasKey(e => e.Id);
 
-        builder.Property(e => e.UserId)
-            .IsRequired();
+        builder.HasOne(b => b.User)
+            .WithMany(u => u.Events)
+            .HasForeignKey(b => b.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+        
+        
         
         builder.Property(e => e.Title)
             .IsRequired()

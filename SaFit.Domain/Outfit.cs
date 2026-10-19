@@ -5,6 +5,8 @@ namespace SaFit.Domain;
 public class Outfit : BaseEntity
 {
     public Guid UserId { get; private set; }
+    public User? User { get; private set; }
+    public Event? Event { get; private set; }
     public Guid? EventId { get; private set; }
     public List<Guid> WardrobeItemIds { get; private set; }
     public string Caption { get; private set; }

@@ -20,7 +20,7 @@ public enum Formality {
 public class WardrobeItem : BaseEntity
 {
 
-
+    public User? User { get; private set; } 
     public Guid UserId { get; private set; }
     public string PhotoUrl { get; private set;}
     public string Color { get; private set;}

@@ -56,6 +56,8 @@ namespace SaFit.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("UserId");
+
                     b.ToTable("Events");
                 });
 
@@ -87,6 +89,10 @@ namespace SaFit.Infrastructure.Migrations
                         .HasColumnType("uuid[]");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("EventId");
+
+                    b.HasIndex("UserId");
 
                     b.ToTable("Outfits");
                 });
@@ -167,7 +173,63 @@ namespace SaFit.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("UserId");
+
                     b.ToTable("WardrobeItems");
+                });
+
+            modelBuilder.Entity("SaFit.Domain.Event", b =>
+                {
+                    b.HasOne("SaFit.Domain.User", "User")
+                        .WithMany("Events")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SaFit.Domain.Outfit", b =>
+                {
+                    b.HasOne("SaFit.Domain.Event", "Event")
+                        .WithMany("Outfits")
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("SaFit.Domain.User", "User")
+                        .WithMany("Outfits")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Event");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SaFit.Domain.WardrobeItem", b =>
+                {
+                    b.HasOne("SaFit.Domain.User", "User")
+                        .WithMany("WardrobeItems")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SaFit.Domain.Event", b =>
+                {
+                    b.Navigation("Outfits");
+                });
+
+            modelBuilder.Entity("SaFit.Domain.User", b =>
+                {
+                    b.Navigation("Events");
+
+                    b.Navigation("Outfits");
+
+                    b.Navigation("WardrobeItems");
                 });
 #pragma warning restore 612, 618
         }
