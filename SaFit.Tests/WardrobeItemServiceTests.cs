@@ -60,7 +60,7 @@ public class WardrobeItemServiceTests
         await act.Should().ThrowAsync<FluentValidation.ValidationException>();
         _repo.Verify(r => r.CreateAsync(It.IsAny<WardrobeItem>()), Times.Never); // до репозитория не дошло
     }
-
+    
     [Fact]
     public async Task GetByIdAsync_missing_returns_null()
     {

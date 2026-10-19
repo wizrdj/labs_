@@ -1,5 +1,6 @@
 using AutoMapper;
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
 using SaFit.Application.Interfaces;
@@ -9,50 +10,47 @@ namespace SaFit.Application.Services;
 
 public class UserService : IUserService
 {
-    private readonly IUserRepository _repository;
     private readonly IMapper _mapper;
     private readonly IValidator<CreateUserDto> _createValidator;
     private readonly IValidator<UpdateUserDto> _updateValidator;
+    private readonly IAppDbContext _context;
 
     public UserService(
-        IUserRepository repository,
+        
         IMapper mapper,
         IValidator<CreateUserDto> createValidator,
-        IValidator<UpdateUserDto> updateValidator)
+        IValidator<UpdateUserDto> updateValidator,
+        IAppDbContext context)
     {
-        _repository = repository;
         _mapper = mapper;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
+        _context = context;
     }
 
     public async Task<IEnumerable<UserListDto>> GetAllAsync()
     {
-        var items = await _repository.GetAllAsync();
+        var items = await _context.Users.AsNoTracking().ToListAsync();
         return _mapper.Map<IEnumerable<UserListDto>>(items);
     }
 
     public async Task<PagedResult<UserListDto>> GetPagedAsync(UserQueryParameters query)
     {
-        var items = (await _repository.GetAllAsync()).AsEnumerable();
+        var q = _context.Users.AsNoTracking();
 
-        if (query.Category.HasValue) items = items.Where(x => x.Category == query.Category.Value);
-
-        if (!string.IsNullOrWhiteSpace(query.Search))
-            items = items.Where(x =>
-                x.Username.Contains(query.Search, StringComparison.OrdinalIgnoreCase) ||
-                x.Name.Contains(query.Search, StringComparison.OrdinalIgnoreCase));
+        if (query.Category.HasValue) q = q.Where(x => x.Category == query.Category.Value);
+        if (!string.IsNullOrWhiteSpace(query.Search)) q = q.Where(x => x.Username.Contains(query.Search) || x.Name.Contains(query.Search));
 
         var desc = string.Equals(query.SortOrder, "desc", StringComparison.OrdinalIgnoreCase);
-        items = query.SortBy?.ToLower() switch
+        q = query.SortBy?.ToLower() switch
         {
-            "name"     => desc ? items.OrderByDescending(x => x.Name) : items.OrderBy(x => x.Name),
-            _          => desc ? items.OrderByDescending(x => x.Username) : items.OrderBy(x => x.Username),
+            "name"     => desc ? q.OrderByDescending(x => x.Name) : q.OrderBy(x => x.Name),
+            _          => desc ? q.OrderByDescending(x => x.Username) : q.OrderBy(x => x.Username),
         };
 
-        var totalCount = items.Count();
-        items = items.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize);
-        var dtos = _mapper.Map<IEnumerable<UserListDto>>(items);
+        var totalCount = await q.CountAsync();
+        var pageItems = await q.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync();
+        var dtos = _mapper.Map<IEnumerable<UserListDto>>(pageItems);
 
         return new PagedResult<UserListDto>
         {
@@ -65,7 +63,10 @@ public class UserService : IUserService
 
     public async Task<UserResponseDto?> GetByIdAsync(Guid id)
     {
-        var item = await _repository.GetByIdAsync(id);
+        var item = await _context.Users
+            .AsNoTracking()
+            .Where(x => x.Id == id)
+            .FirstOrDefaultAsync();
         if (item == null) return null;
         return _mapper.Map<UserResponseDto>(item);
     }
@@ -74,22 +75,27 @@ public class UserService : IUserService
     {
         await _createValidator.ValidateAndThrowAsync(dto);
         var entity = _mapper.Map<User>(dto);
-        var created = await _repository.CreateAsync(entity);
-        return _mapper.Map<UserResponseDto>(created);
+        _context.Users.Add(entity);
+        await _context.SaveChangesAsync();
+        return _mapper.Map<UserResponseDto>(entity);
+
     }
 
     public async Task<UserResponseDto> UpdateAsync(Guid id, UpdateUserDto dto)
     {
         await _updateValidator.ValidateAndThrowAsync(dto);
-        var entity = await _repository.GetByIdAsync(id);
+        var entity =  await _context.Users.FindAsync(id);
         if (entity == null) throw new KeyNotFoundException();
         entity.UpdateDetails(dto.Name, dto.BirthDate, dto.Category);
-        var updated = await _repository.UpdateAsync(entity);
-        return _mapper.Map<UserResponseDto>(updated);
+        await _context.SaveChangesAsync();
+        return _mapper.Map<UserResponseDto>(entity);
     }
 
     public async Task DeleteAsync(Guid id)
     {
-        await _repository.DeleteAsync(id);
+        var entity =  await _context.Users.FindAsync(id);
+        if (entity == null) throw new KeyNotFoundException();
+        _context.Users.Remove(entity);
+        await _context.SaveChangesAsync();
     }
 }
