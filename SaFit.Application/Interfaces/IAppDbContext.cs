@@ -10,6 +10,8 @@ public interface IAppDbContext
     DbSet<Outfit> Outfits { get; }
     DbSet<Event> Events { get; }
     DbSet<OutfitItem> OutfitItems { get; }
+    DbSet<Role> Roles { get; }
+    DbSet<UserRole> UserRoles { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

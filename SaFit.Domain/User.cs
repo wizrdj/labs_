@@ -18,6 +18,7 @@ public class User : BaseEntity
     public ICollection<WardrobeItem> WardrobeItems { get; private set; } = new List<WardrobeItem>();
     public ICollection<Event> Events { get; private set; } = new List<Event>();
     public ICollection<Outfit> Outfits { get; private set; } = new List<Outfit>();
+    public ICollection<UserRole> UserRoles { get; private set; } = new List<UserRole>();
 
 
 

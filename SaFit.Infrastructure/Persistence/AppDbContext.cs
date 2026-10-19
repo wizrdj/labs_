@@ -13,6 +13,8 @@ public class AppDbContext : DbContext, IAppDbContext
       public DbSet<Outfit> Outfits => Set<Outfit>();
       public DbSet<Event> Events => Set<Event>();
       public DbSet<OutfitItem> OutfitItems => Set<OutfitItem>();
+      public DbSet<Role> Roles => Set<Role>();
+      public DbSet<UserRole> UserRoles => Set<UserRole>();
       
       protected override void OnModelCreating(ModelBuilder modelBuilder)
       {
