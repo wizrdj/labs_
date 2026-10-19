@@ -27,7 +27,7 @@ public class UserService : IUserService
         _updateValidator = updateValidator;
         _context = context;
     }
-
+    
     public async Task<IEnumerable<UserListDto>> GetAllAsync()
     {
         var items = await _context.Users.AsNoTracking().ToListAsync();
@@ -97,5 +97,44 @@ public class UserService : IUserService
         if (entity == null) throw new KeyNotFoundException();
         _context.Users.Remove(entity);
         await _context.SaveChangesAsync();
+    }
+    
+    public async Task<List<CategoryCountDto>> GetStatsByCategoryAsync()
+    {
+        return await _context.Users
+            .AsNoTracking()
+            .GroupBy(x => x.Category)
+            .Select(g => new CategoryCountDto
+            {
+                Category = g.Key,              // ключ группы
+                Count = g.Count()
+            })  
+            .ToListAsync();
+    } 
+    
+    public async Task<UserProfileDto?> GetProfileAsync(Guid id)
+    {
+        return await _context.Users
+            .AsNoTracking()
+            .Where(u => u.Id == id)
+            .Select(u => new UserProfileDto
+        {
+            Id = u.Id,
+            Username = u.Username,
+            Name = u.Name,
+            WardrobeItemsCount = u.WardrobeItems.Count,
+            OutfitsCount = u.Outfits.Count,
+            FollowersCount = u.Followers.Count,
+            FollowingCount = u.Following.Count
+        })  
+        .FirstOrDefaultAsync();
+    }
+
+    // Проверка уникальности username: AnyAsync транслируется в SQL EXISTS — строки не грузятся.
+    public async Task<bool> ExistsByUsernameAsync(string username)
+    {
+        return await _context.Users
+            .AsNoTracking()
+            .AnyAsync(u => u.Username == username);
     }
 }

@@ -41,6 +41,24 @@ public class UsersController : ControllerBase
         return Ok(item);
     }
 
+    /// <summary>Статистика: число пользователей по категориям (GROUP BY в SQL).</summary>
+    [HttpGet("stats/by-category")]
+    [SwaggerOperation(Summary = "Пользователи по категориям")]
+    [ProducesResponseType(typeof(List<CategoryCountDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<CategoryCountDto>>> StatsByCategory()
+        => Ok(await _service.GetStatsByCategoryAsync());
+
+    /// <summary>Профиль со счётчиками связанных данных (Select-проекция, без N+1).</summary>
+    [HttpGet("{id:guid}/profile")]
+    [SwaggerOperation(Summary = "Профиль пользователя (счётчики)")]
+    [ProducesResponseType(typeof(UserProfileDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UserProfileDto>> Profile(Guid id)
+    {
+        var p = await _service.GetProfileAsync(id);
+        return p == null ? NotFound() : Ok(p);
+    }
+
     /// <summary>Создать пользователя (username уникален).</summary>
     [HttpPost]
     [SwaggerOperation(Summary = "Создать пользователя")]

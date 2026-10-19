@@ -10,5 +10,9 @@ public interface IUserService
     Task<UserResponseDto?> GetByIdAsync(Guid id);
     Task<UserResponseDto> CreateAsync(CreateUserDto dto);
     Task<UserResponseDto> UpdateAsync(Guid id, UpdateUserDto dto);
+    Task<List<CategoryCountDto>> GetStatsByCategoryAsync();
+    Task<UserProfileDto?> GetProfileAsync(Guid id);
+    Task<bool> ExistsByUsernameAsync(string username);
+
     Task DeleteAsync(Guid id);
 }
