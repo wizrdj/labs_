@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 
 namespace SaFit.API.Middleware;
 
@@ -30,6 +31,13 @@ public class ExceptionHandlingMiddleware
         catch (KeyNotFoundException) // сущность не найдена -> 404 Not Found
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
+        catch (DbUpdateException) // нарушение уникального индекса/FK (напр. гонка по username) -> 409 Conflict
+        {
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(JsonSerializer.Serialize(
+                new { error = "Конфликт: нарушено ограничение уникальности или ссылочной целостности." }));
         }
     }
 }

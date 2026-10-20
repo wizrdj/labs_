@@ -1,5 +1,4 @@
 using FluentAssertions;
-using Moq;
 using SaFit.Application.DTOs;
 using SaFit.Application.Validators;
 using SaFit.Domain;
@@ -37,10 +36,9 @@ public class UserTests
     [Fact]
     public async Task Validator_passes_when_username_free()
     {
-        var repo = new Mock<IUserRepository>();
-        repo.Setup(r => r.ExistsByUsernameAsync(It.IsAny<string>())).ReturnsAsync(false);
-
-        var result = await new CreateUserDtoValidator(repo.Object).ValidateAsync(ValidDto());
+        using var db = new SqliteTestDb();
+        // "den" в seed отсутствует (там только "admin")
+        var result = await new CreateUserDtoValidator(db.Context).ValidateAsync(ValidDto());
 
         result.IsValid.Should().BeTrue();
     }
@@ -48,10 +46,11 @@ public class UserTests
     [Fact]
     public async Task Validator_fails_when_username_taken()
     {
-        var repo = new Mock<IUserRepository>();
-        repo.Setup(r => r.ExistsByUsernameAsync("den")).ReturnsAsync(true); // занято
+        using var db = new SqliteTestDb();
+        var dto = ValidDto();
+        dto.Username = "admin"; // есть в seed базы
 
-        var result = await new CreateUserDtoValidator(repo.Object).ValidateAsync(ValidDto());
+        var result = await new CreateUserDtoValidator(db.Context).ValidateAsync(dto);
 
         result.IsValid.Should().BeFalse();
     }
@@ -59,12 +58,11 @@ public class UserTests
     [Fact]
     public async Task Validator_fails_when_birthdate_in_future()
     {
-        var repo = new Mock<IUserRepository>();
-        repo.Setup(r => r.ExistsByUsernameAsync(It.IsAny<string>())).ReturnsAsync(false);
+        using var db = new SqliteTestDb();
         var dto = ValidDto();
         dto.BirthDate = DateTime.UtcNow.AddYears(1);
 
-        var result = await new CreateUserDtoValidator(repo.Object).ValidateAsync(dto);
+        var result = await new CreateUserDtoValidator(db.Context).ValidateAsync(dto);
 
         result.IsValid.Should().BeFalse();
     }
