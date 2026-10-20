@@ -1,7 +1,8 @@
 using AutoMapper;
 using FluentAssertions;
-using Moq;
+using Microsoft.Extensions.Logging;
 using SaFit.Application.DTOs;
+using SaFit.Application.Mapping;
 using SaFit.Application.Services;
 using SaFit.Application.Validators;
 using SaFit.Domain;
@@ -10,67 +11,55 @@ namespace SaFit.Tests;
 
 public class OutfitServiceTests
 {
-    private readonly Mock<IOutfitRepository> _repo = new();
-    private readonly Mock<IWardrobeItemRepository> _itemRepo = new();
-    private readonly Mock<IMapper> _mapper = new();
+    private static readonly Guid AdminId = new("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
-    private OutfitService CreateSut() =>
-        new OutfitService(
-            _repo.Object, _itemRepo.Object, _mapper.Object,
-            new CreateOutfitDtoValidator(), new UpdateOutfitDtoValidator());
+    private static IMapper Mapper() =>
+        new MapperConfiguration(cfg => cfg.AddMaps(typeof(OutfitProfile).Assembly), new LoggerFactory())
+            .CreateMapper();
+
+    private static OutfitService Sut(SqliteTestDb db) =>
+        new(Mapper(), new CreateOutfitDtoValidator(), new UpdateOutfitDtoValidator(), db.Context);
+
+    private static WardrobeItem Item(string color, Category cat) =>
+        new(AdminId, $"{color}.jpg", color, cat, Season.Summer, Formality.Casual);
 
     [Fact]
-    public async Task GetByIdAsync_populates_only_related_items()
+    public async Task CreateAsync_writes_outfit_items_with_position_and_returns_them()
     {
-        var item1 = new WardrobeItem(Guid.NewGuid(), "a.jpg", "red",   Category.Top, Season.Summer, Formality.Casual);
-        var item2 = new WardrobeItem(Guid.NewGuid(), "b.jpg", "blue",  Category.Top, Season.Summer, Formality.Casual);
-        var item3 = new WardrobeItem(Guid.NewGuid(), "c.jpg", "green", Category.Top, Season.Summer, Formality.Casual);
-        var outfit = new Outfit(Guid.NewGuid(), null, new List<Guid> { item1.Id, item2.Id }, "лук");
+        using var db = new SqliteTestDb();
+        var item1 = Item("red", Category.Top);
+        var item2 = Item("blue", Category.Bottom);
+        db.Context.WardrobeItems.AddRange(item1, item2);
+        await db.Context.SaveChangesAsync();
 
-        _repo.Setup(r => r.GetByIdAsync(outfit.Id)).ReturnsAsync(outfit);
-        _itemRepo.Setup(r => r.GetAllAsync()).ReturnsAsync(new List<WardrobeItem> { item1, item2, item3 });
-        _mapper.Setup(m => m.Map<OutfitResponseDto>(outfit)).Returns(new OutfitResponseDto { Id = outfit.Id });
-        _mapper.Setup(m => m.Map<List<WardrobeItemListDto>>(It.IsAny<IEnumerable<WardrobeItem>>()))
-               .Returns((IEnumerable<WardrobeItem> src) => src.Select(i => new WardrobeItemListDto { Id = i.Id }).ToList());
+        var dto = new CreateOutfitDto
+        {
+            UserId = AdminId,
+            Caption = "лук",
+            WardrobeItemIds = new List<Guid> { item1.Id, item2.Id }
+        };
 
-        var dto = await CreateSut().GetByIdAsync(outfit.Id);
+        var created = await Sut(db).CreateAsync(dto);
 
-        dto.Should().NotBeNull();
-        dto!.Items.Should().HaveCount(2);
-        dto.Items.Should().NotContain(i => i.Id == item3.Id);
+        created.Items.Should().HaveCount(2);
+        created.WardrobeItemIds.Should().ContainInOrder(item1.Id, item2.Id); // порядок = Position
+        db.Context.OutfitItems.Count().Should().Be(2);                        // реальные строки M2M
     }
 
     [Fact]
-    public async Task CreateAsync_valid_maps_saves_and_returns_dto()
+    public async Task GetByIdAsync_missing_returns_null()
     {
-        var dto = new CreateOutfitDto
-        {
-            UserId = Guid.NewGuid(),
-            WardrobeItemIds = new List<Guid> { Guid.NewGuid() },
-            Caption = "лук"
-        };
-        var entity = new Outfit(dto.UserId, null, dto.WardrobeItemIds, dto.Caption);
-
-        _mapper.Setup(m => m.Map<Outfit>(dto)).Returns(entity);
-        _repo.Setup(r => r.CreateAsync(entity)).ReturnsAsync(entity);
-        _itemRepo.Setup(r => r.GetAllAsync()).ReturnsAsync(new List<WardrobeItem>());
-        _mapper.Setup(m => m.Map<OutfitResponseDto>(entity)).Returns(new OutfitResponseDto { Id = entity.Id });
-        _mapper.Setup(m => m.Map<List<WardrobeItemListDto>>(It.IsAny<IEnumerable<WardrobeItem>>()))
-               .Returns(new List<WardrobeItemListDto>());
-
-        var result = await CreateSut().CreateAsync(dto);
-
-        result.Id.Should().Be(entity.Id);
-        _repo.Verify(r => r.CreateAsync(entity), Times.Once);
+        using var db = new SqliteTestDb();
+        (await Sut(db).GetByIdAsync(Guid.NewGuid())).Should().BeNull();
     }
 
     [Fact]
     public async Task UpdateAsync_missing_throws()
     {
-        _repo.Setup(r => r.GetByIdAsync(It.IsAny<Guid>())).ReturnsAsync((Outfit?)null);
+        using var db = new SqliteTestDb();
         var dto = new UpdateOutfitDto { WardrobeItemIds = new List<Guid>(), Caption = "x" };
 
-        var act = async () => await CreateSut().UpdateAsync(Guid.NewGuid(), dto);
+        var act = async () => await Sut(db).UpdateAsync(Guid.NewGuid(), dto);
 
         await act.Should().ThrowAsync<KeyNotFoundException>();
     }
@@ -78,19 +67,17 @@ public class OutfitServiceTests
     [Fact]
     public async Task GetPagedAsync_filters_by_user()
     {
-        var user = Guid.NewGuid();
-        var all = new List<Outfit>
-        {
-            new(user, null, new List<Guid>(), "a"),
-            new(Guid.NewGuid(), null, new List<Guid>(), "b"),
-            new(user, null, new List<Guid>(), "c"),
-        };
-        _repo.Setup(r => r.GetAllAsync()).ReturnsAsync(all);
-        _mapper.Setup(m => m.Map<IEnumerable<OutfitListDto>>(It.IsAny<IEnumerable<Outfit>>()))
-               .Returns((IEnumerable<Outfit> src) => src.Select(o => new OutfitListDto { Id = o.Id }).ToList());
+        using var db = new SqliteTestDb();
+        var other = new User("other", "Другой", new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), UserCategory.All);
+        db.Context.Users.Add(other);
+        db.Context.Outfits.AddRange(
+            new Outfit(AdminId, null, "a"),
+            new Outfit(other.Id, null, "b"),
+            new Outfit(AdminId, null, "c"));
+        await db.Context.SaveChangesAsync();
 
-        var page = await CreateSut().GetPagedAsync(new OutfitQueryParameters { UserId = user });
+        var page = await Sut(db).GetPagedAsync(new OutfitQueryParameters { UserId = AdminId });
 
-        page.TotalCount.Should().Be(2);
+        page.TotalCount.Should().Be(2); // только образы админа
     }
 }

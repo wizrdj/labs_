@@ -37,7 +37,6 @@ public class UserServiceTests
   
         // act
         await service.SetRolesAsync(adminId, new List<Guid> { userRoleId });
-
         // assert
         var roles = db.Context.UserRoles.Where(ur => ur.UserId == adminId).ToList();
         roles.Should().ContainSingle();
