@@ -1,68 +1,105 @@
-# SaFit — бэкенд (Лабораторная работа №2)
+# SaFit — бэкенд (Лабораторная работа №3)
 
 Бэкенд мобильной соцсети SaFit: пользователь ведёт цифровой гардероб (фотографии вещей),
-добавляет мероприятия и собирает образы. Лаба №2 — миграция с самописного TCP-сервера (Лаба №1)
-на **ASP.NET Core Web API** с файловым хранилищем на JSON (база данных появится в Лабе №3).
-Архитектура — **Clean Architecture**: сущности и интерфейсы репозиториев в `Domain`,
-бизнес-логика и DTO в `Application`, файловые репозитории в `Infrastructure`, контроллеры и
-конфигурация в `API`. Благодаря интерфейсам в `Domain` переход на EF Core в Лабе №3 сведётся
-к новой реализации в `Infrastructure` и одной строке в DI.
+добавляет мероприятия и собирает образы. Лаба №3 — переход с файлового хранилища (Лаба №2)
+на **PostgreSQL 16 + Entity Framework Core 8**: `DbContext`, конфигурация сущностей через
+Fluent API, связи, миграции, специализированные LINQ-запросы и явная транзакция.
 
-Реализованы **четыре сущности** — `WardrobeItem` (вещь), `Event` (мероприятие), `User`
-(пользователь) и `Outfit` (образ, связывает пользователя, вещи и мероприятие по ID) — насквозь
-по всем слоям: потокобезопасный `FileStorageRepository<T>` (атомарная запись через временный
-файл), специфичные репозитории, DTO + AutoMapper (с кастомным маппингом и вычисляемыми полями),
-валидация FluentValidation (включая асинхронную проверку уникальности username и валидацию
-коллекций), сервисы, RESTful-контроллеры с пагинацией, фильтрами, поиском, сортировкой, bulk и
-бизнес-эндпоинтами. `GET /api/outfits/{id}` возвращает образ **вместе со связанными вещами**.
-Ошибки валидации → `400`, отсутствие сущности → `404` (middleware). Документация — Swagger.
-Тесты — xUnit + Moq + FluentAssertions, покрытие ~63%.
+Архитектура — **Clean Architecture**. Ключевое решение Лабы №3 (по заданию): Generic Repository
+и Unit of Work поверх EF Core **не вводятся** — `DbContext` сам и есть Unit of Work, `DbSet` —
+репозиторий. Чтобы не нарушить направление зависимостей, в `Application` объявлен интерфейс
+`IAppDbContext` (набор `DbSet<>` + `SaveChangesAsync` + `Database`), а его реализация
+`AppDbContext` и конфигурации Fluent API живут в `Infrastructure`. `Domain` остаётся чистым.
+
+## Схема данных (8 таблиц, все связи через Fluent API)
+
+| Таблица | Роль | Связи |
+|---|---|---|
+| `Users` | пользователь | 1:M → WardrobeItems, Events, Outfits |
+| `WardrobeItems` | вещь гардероба | M:1 → User (Cascade) |
+| `Events` | мероприятие | M:1 → User (Cascade) |
+| `Outfits` | образ | M:1 → User (Cascade), M:1 → Event (**SetNull**, опционально) |
+| `OutfitItems` | **M2M** образ↔вещь | составной ключ `(OutfitId, WardrobeItemId)` + поле `Position` |
+| `Roles` | роль | seed `HasData` (Admin, User) |
+| `UserRoles` | **M2M** юзер↔роль | составной ключ `(UserId, RoleId)`, seed-назначение |
+| `Follows` | **M2M** подписки юзер↔юзер | составной ключ `(FollowerId, FollowingId)`, оба FK **Restrict** |
+
+- **one-to-many (4):** три `Cascade` (User → вещи/события/образы) + один `SetNull` (Event → Outfit, т.к. `EventId` nullable).
+- **many-to-many (3):** `OutfitItem` (с доп. полем `Position`), `UserRole`, `Follow`.
+- **`Follow`** ссылается на `Users` дважды (follower/following) — оба FK с `DeleteBehavior.Restrict`,
+  иначе Postgres отклонит схему из-за множественных каскадных путей.
+- **Seed** через `HasData()`: роли `Admin`/`User`, тестовый админ, его назначение на роль —
+  с фиксированными `Id` и датами (требование детерминированности `HasData`).
+
+## Миграции
+
+EF Core Migrations. Папка `Migrations/` — в `SaFit.Infrastructure`. **Автоприменение при старте
+в Development** (`db.Database.MigrateAsync()` в `Program.cs`) — на чистой базе само поднимает
+схему и seed.
+
+```bash
+# из корня решения
+dotnet ef migrations add <Name> --project SaFit.Infrastructure --startup-project SaFit.API
+dotnet ef database update      --project SaFit.Infrastructure --startup-project SaFit.API
+```
+
+История миграций: `Initial` → `Relationships` → `OutfitItemManyToMany` → `RolesAndSeed` → `Follows`.
+
+## Работа с данными (Задание 3)
+
+`UserService` переведён на `IAppDbContext` целиком и демонстрирует требуемые техники:
+
+- `AsNoTracking()` на всех чтениях;
+- `Where` / `OrderBy` / пагинация с метаданными / поиск (`GetPagedAsync`);
+- **`GroupBy` + `Count`** — статистика по категориям (`GetStatsByCategoryAsync`, один `GROUP BY` в SQL);
+- **`Select`-проекция** счётчиков без загрузки коллекций и без N+1 (`GetProfileAsync`);
+- **`Include` / `ThenInclude`** — загрузка ролей (`GetWithRolesAsync`);
+- `AnyAsync` (SQL `EXISTS`) — проверка уникальности username.
+
+## Транзакция (Задание 4)
+
+`UserService.SetRolesAsync` — замена набора ролей пользователя: **два `SaveChangesAsync`**
+(удаление старых связок + вставка новых) в явной транзакции (`BeginTransactionAsync`).
+При бизнес-ошибке (передана несуществующая роль) — `RollbackAsync`: оба шага откатываются,
+пользователь не остаётся без ролей. Проверено эндпоинтами и тестом.
 
 ## Архитектура
 
 ```
-SaFit.Domain/          — сущности (BaseEntity, WardrobeItem, Event, User, Outfit), интерфейсы репозиториев
-SaFit.Application/     — DTO, AutoMapper, FluentValidation, сервисы, интерфейсы сервисов
-SaFit.Infrastructure/  — FileStorageRepository<T> + специфичные репозитории (JSON)
-SaFit.API/             — контроллеры, DI, Options, middleware, Swagger
-SaFit.Tests/           — unit-тесты (репозитории, сервисы, валидаторы, доменная логика)
+SaFit.Domain/          — сущности + join-сущности (OutfitItem, UserRole, Follow), доменная логика
+SaFit.Application/     — IAppDbContext, DTO, AutoMapper, FluentValidation, сервисы
+SaFit.Infrastructure/  — AppDbContext + Fluent-конфигурации (IEntityTypeConfiguration<T>) + миграции
+SaFit.API/             — контроллеры, DI, middleware, Swagger, авто-миграции при старте
+SaFit.Tests/           — xUnit + FluentAssertions; сервис-тесты на реальном AppDbContext (SQLite in-memory)
 ```
 
 ## Стек
 
-ASP.NET Core 8.0 · AutoMapper · FluentValidation · Swashbuckle (Swagger) · xUnit · Moq · FluentAssertions
+ASP.NET Core 8.0 · PostgreSQL 16 · Entity Framework Core 8 (Npgsql) · AutoMapper · FluentValidation ·
+Swashbuckle (Swagger) · xUnit · FluentAssertions
 
 ## Запуск
 
 ```bash
-dotnet run --project SaFit.API
+docker compose up -d                      # Postgres 16 (строка подключения — ConnectionStrings:Default)
+dotnet run --project SaFit.API            # авто-миграции + seed на старте (Development)
 ```
-Swagger UI: `http://localhost:<port>/swagger`. Данные — в JSON в папке `data/`
-(путь настраивается секцией `Storage` в `appsettings.json`, Options Pattern).
-Примеры запросов — в `SaFit.API/SaFit.API.http`.
+Swagger UI: `http://localhost:<port>/swagger`. Чистое демо: `docker compose down -v && docker compose up -d`,
+затем запуск API — схема и seed накатятся сами.
 
 ## Тесты
 
 ```bash
 dotnet test
-dotnet test --collect:"XPlat Code Coverage"
 ```
+Сервис-тесты используют реальный `AppDbContext` на `Microsoft.EntityFrameworkCore.Sqlite`
+(in-memory, соединение держится открытым) — ближе к Postgres, чем InMemory-провайдер: есть FK,
+уникальные индексы и настоящие транзакции (на них проверяется откат `SetRolesAsync`).
 
-## Ресурсы API
+## Состояние перехода на EF Core
 
-`/api/wardrobeitems`, `/api/events`, `/api/users`, `/api/outfits` — полный CRUD с пагинацией
-(`page`, `pageSize`, `sortBy`, `sortOrder`, `search`) и фильтрами на каждом ресурсе.
-Дополнительно:
-
-| Метод | Путь | Описание |
-|-------|------|----------|
-| POST/DELETE | `/api/wardrobeitems/bulk` | массовое создание/удаление с результатом по элементу |
-| GET | `/api/wardrobeitems/by-user/{userId}` | вещи пользователя |
-| GET | `/api/events?dateFrom=&dateTo=` | фильтр по диапазону дат |
-| GET | `/api/events/upcoming` | предстоящие мероприятия (бизнес-логика `IsExpired`) |
-| GET | `/api/outfits/{id}` | образ со связанными вещами (поле `items`) |
-
-## Не реализовано (сознательно)
-
-`PATCH` (JsonPatchDocument) и Unit of Work — вынесены за рамки; известно, что требуются, и как
-добавить. Полноценная аутентификация — Лаба №4, база данных — Лаба №3.
+`UserService` переведён на `IAppDbContext` полностью (показательный сервис Задания 3/4).
+`Outfit`/`Event`/`WardrobeItem`-сервисы пока используют файловые репозитории Лабы №2 и
+переводятся на контекст в следующей итерации; на этот период поле `Outfit.WardrobeItemIds`
+(`uuid[]`) сосуществует с таблицей `OutfitItem`, которая его замещает. Схема БД (Задания 1–2),
+специализированные запросы и транзакция (Задания 3–4) реализованы на EF Core.
