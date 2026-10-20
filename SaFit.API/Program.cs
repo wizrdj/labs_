@@ -1,7 +1,6 @@
 using SaFit.API.Extensions;
-using Microsoft.EntityFrameworkCore; 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using SaFit;
 using SaFit.Application.Interfaces;
 using SaFit.Infrastructure.Persistence;
 
@@ -17,7 +16,7 @@ builder.Services.AddSwaggerGen(options =>
     {
         Title = "SaFit API",
         Version = "v1",
-        Description = "Бэкенд SaFit — цифровой гардероб. Лабораторная работа №2."
+        Description = "Бэкенд SaFit — цифровой гардероб. Лабораторная работа №3 (EF Core + PostgreSQL)."
     });
 
     // Подтягиваем /// XML-комментарии контроллеров в Swagger
