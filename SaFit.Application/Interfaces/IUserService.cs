@@ -13,6 +13,8 @@ public interface IUserService
     Task<List<CategoryCountDto>> GetStatsByCategoryAsync();
     Task<UserProfileDto?> GetProfileAsync(Guid id);
     Task<bool> ExistsByUsernameAsync(string username);
+    Task<UserRolesDto?> GetWithRolesAsync(Guid id);
+    Task SetRolesAsync(Guid userId, List<Guid> roleIds);
 
     Task DeleteAsync(Guid id);
 }

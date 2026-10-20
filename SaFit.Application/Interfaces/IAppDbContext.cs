@@ -1,4 +1,5 @@
-using Microsoft.EntityFrameworkCore; // ради ровно одного типа — DbSet<>. Больше EF в Application не нужен.
+using Microsoft.EntityFrameworkCore; // ради DbSet<>
+using Microsoft.EntityFrameworkCore.Infrastructure; // DatabaseFacade — для явных транзакций
 using SaFit.Domain; // User, Event, Outfit, WardrobeItem объявлены здесь
 
 namespace SaFit.Application.Interfaces;
@@ -13,6 +14,8 @@ public interface IAppDbContext
     DbSet<Role> Roles { get; }
     DbSet<UserRole> UserRoles { get; }
     DbSet<Follow> Follows { get; }
+
+    DatabaseFacade Database { get; } // доступ к BeginTransactionAsync и т.п.
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

@@ -40,6 +40,14 @@ builder.Services.AddValidators();
 
 var app = builder.Build();
 
+// Авто-применение миграций при старте — ТОЛЬКО в Development (требование Задания 2).
+if (app.Environment.IsDevelopment())
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await db.Database.MigrateAsync();
+}
+
 // Первым в пайплайне — ловит исключения из всего, что ниже
 app.UseMiddleware<SaFit.API.Middleware.ExceptionHandlingMiddleware>();
 

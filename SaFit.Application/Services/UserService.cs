@@ -137,4 +137,61 @@ public class UserService : IUserService
             .AsNoTracking()
             .AnyAsync(u => u.Username == username);
     }
+    
+    // Загрузка юзера с его ролями через Include/ThenInclude (Users → UserRoles → Role).
+    // При НЕСКОЛЬКИХ коллекционных Include сюда добавляют .AsSplitQuery(), чтобы
+    // не раздувать один JOIN в декартово произведение; с одной коллекцией не нужен.
+    public async Task<UserRolesDto?> GetWithRolesAsync(Guid id)
+    {
+        var user = await _context.Users
+            .AsNoTracking()
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Id == id);
+
+        if (user == null) return null;
+
+        return new UserRolesDto
+        {
+            Id = user.Id,
+            Username = user.Username,
+            Roles = user.UserRoles.Select(ur => ur.Role!.Name).ToList()
+        };
+    }
+
+    public async Task SetRolesAsync(Guid userId, List<Guid> roleIds)
+    {
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        try
+        {
+            // 1. удалить текущие роли юзера
+            var current = await _context.UserRoles
+                .Where(x  => x.UserId == userId)
+                .ToListAsync();
+            _context.UserRoles.RemoveRange(current);
+            await _context.SaveChangesAsync();            // первый SaveChanges
+  
+            // 2. бизнес-проверка: каждая переданная роль реально существует
+            foreach (var roleId in roleIds)
+            {
+                var exists = await _context.Roles.AnyAsync(r => r.Id == roleId);
+                if (!exists) throw new KeyNotFoundException($"Роль {roleId} не найдена");
+            }
+  
+            // 3. добавить новые связки
+            foreach (var roleId in roleIds)
+                _context.UserRoles.Add(new UserRole(userId, roleId));
+            await _context.SaveChangesAsync();            // второй SaveChanges
+  
+            // 4. всё ок — фиксируем оба шага
+            await tx.CommitAsync();
+        }
+        catch
+        {
+            await tx.RollbackAsync();   // любая ошибка — откат ОБОИХ SaveChanges
+            throw;                      // пробрасываем дальше (middleware вернёт ошибку клиенту)
+        }
+    }
 }
+
+

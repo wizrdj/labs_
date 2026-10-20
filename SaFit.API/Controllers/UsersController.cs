@@ -59,6 +59,28 @@ public class UsersController : ControllerBase
         return p == null ? NotFound() : Ok(p);
     }
 
+    /// <summary>Роли пользователя (Include/ThenInclude: Users → UserRoles → Role).</summary>
+    [HttpGet("{id:guid}/roles")]
+    [SwaggerOperation(Summary = "Роли пользователя")]
+    [ProducesResponseType(typeof(UserRolesDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UserRolesDto>> GetRoles(Guid id)
+    {
+        var r = await _service.GetWithRolesAsync(id);
+        return r == null ? NotFound() : Ok(r);
+    }
+
+    /// <summary>Заменить роли пользователя (явная транзакция: удаление + вставка, откат при ошибке).</summary>
+    [HttpPut("{id:guid}/roles")]
+    [SwaggerOperation(Summary = "Заменить роли пользователя")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetRoles(Guid id, [FromBody] List<Guid> roleIds)
+    {
+        await _service.SetRolesAsync(id, roleIds);
+        return NoContent();
+    }
+
     /// <summary>Создать пользователя (username уникален).</summary>
     [HttpPost]
     [SwaggerOperation(Summary = "Создать пользователя")]
