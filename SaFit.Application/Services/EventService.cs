@@ -1,5 +1,6 @@
 using AutoMapper;
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
 using SaFit.Application.Interfaces;
@@ -9,18 +10,18 @@ namespace SaFit.Application.Services;
 
 public class EventService : IEventService
 {
-    private readonly IEventRepository _repository;
     private readonly IMapper _mapper;
     private readonly IValidator<CreateEventDto> _createValidator;
     private readonly IValidator<UpdateEventDto> _updateValidator;
+    private readonly IAppDbContext _context;
 
     public EventService(
-        IEventRepository repository,
+        IAppDbContext context,
         IMapper mapper,
         IValidator<CreateEventDto> createValidator,
         IValidator<UpdateEventDto> updateValidator)
     {
-        _repository = repository;
+        _context = context;
         _mapper = mapper;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
@@ -28,41 +29,44 @@ public class EventService : IEventService
 
     public async Task<IEnumerable<EventListDto>> GetAllAsync()
     {
-        var items = await _repository.GetAllAsync();
+        var items = await _context.Events.AsNoTracking().ToListAsync();
         return _mapper.Map<IEnumerable<EventListDto>>(items);
     }
 
     public async Task<IEnumerable<EventListDto>> GetUpcomingAsync()
     {
-        var items = await _repository.GetAllAsync();
-        var upcoming = items.Where(e => !e.IsExpired()); // ещё не прошедшие — через доменный метод
-        return _mapper.Map<IEnumerable<EventListDto>>(upcoming);
+        var now = DateTime.UtcNow;
+        var items = await _context.Events.AsNoTracking().Where(e => e.Date >= now).ToListAsync();
+        return _mapper.Map<IEnumerable<EventListDto>>(items);
     }
 
     public async Task<PagedResult<EventListDto>> GetPagedAsync(EventQueryParameters query)
     {
-        var items = (await _repository.GetAllAsync()).AsEnumerable();
+        var q = _context.Events.AsNoTracking();
 
         // --- ФИЛЬТРЫ ---
-        if (query.Type.HasValue) items = items.Where(x => x.Type == query.Type.Value);
-        if (query.DateFrom.HasValue) items = items.Where(x => x.Date >= query.DateFrom.Value);
-        if (query.DateTo.HasValue) items = items.Where(x => x.Date <= query.DateTo.Value);
+        if (query.Type.HasValue) q = q.Where(x => x.Type == query.Type.Value);
+        if (query.DateFrom.HasValue) q = q.Where(x => x.Date >= query.DateFrom.Value);
+        if (query.DateTo.HasValue) q = q.Where(x => x.Date <= query.DateTo.Value);
 
         // --- ПОИСК по Title ---
         if (!string.IsNullOrWhiteSpace(query.Search))
-            items = items.Where(x => x.Title.Contains(query.Search, StringComparison.OrdinalIgnoreCase));
+            q = q.Where(x => x.Title.Contains(query.Search));
 
         // --- СОРТИРОВКА (по title или по date, asc/desc) ---
         var desc = string.Equals(query.SortOrder, "desc", StringComparison.OrdinalIgnoreCase);
-        items = query.SortBy?.ToLower() switch
+        q = query.SortBy?.ToLower() switch
         {
-            "title" => desc ? items.OrderByDescending(x => x.Title) : items.OrderBy(x => x.Title),
-            _       => desc ? items.OrderByDescending(x => x.Date) : items.OrderBy(x => x.Date),
+            "title" => desc ? q.OrderByDescending(x => x.Title) : q.OrderBy(x => x.Title),
+            _       => desc ? q.OrderByDescending(x => x.Date) : q.OrderBy(x => x.Date),
         };
 
-        var totalCount = items.Count();
-        items = items.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize);
-        var dtos = _mapper.Map<IEnumerable<EventListDto>>(items);
+        var totalCount = await q.CountAsync();
+        var pageItems = await q
+            .Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize)
+            .ToListAsync();
+        var dtos = _mapper.Map<IEnumerable<EventListDto>>(pageItems);
 
         return new PagedResult<EventListDto>
         {
@@ -75,7 +79,9 @@ public class EventService : IEventService
 
     public async Task<EventResponseDto?> GetByIdAsync(Guid id)
     {
-        var item = await _repository.GetByIdAsync(id);
+        var item = await _context.Events
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id);
         if (item == null) return null;
         return _mapper.Map<EventResponseDto>(item);
     }
@@ -84,23 +90,27 @@ public class EventService : IEventService
     {
         await _createValidator.ValidateAndThrowAsync(dto);
         var entity = _mapper.Map<Event>(dto);
-        var created = await _repository.CreateAsync(entity);
-        return _mapper.Map<EventResponseDto>(created);
+        _context.Events.Add(entity);
+        await _context.SaveChangesAsync();
+        return _mapper.Map<EventResponseDto>(entity);
     }
 
     public async Task<EventResponseDto> UpdateAsync(Guid id, UpdateEventDto dto)
     {
         await _updateValidator.ValidateAndThrowAsync(dto);
-        var entity = await _repository.GetByIdAsync(id);
+        var entity = await _context.Events.FindAsync(id);
         if (entity == null) throw new KeyNotFoundException();
         // порядок аргументов строго как в сигнатуре: title, type, date, dressCode
         entity.UpdateDetails(dto.Title, dto.Type, dto.Date, dto.DressCode);
-        var updated = await _repository.UpdateAsync(entity);
-        return _mapper.Map<EventResponseDto>(updated);
+        await _context.SaveChangesAsync();
+        return _mapper.Map<EventResponseDto>(entity);
     }
 
     public async Task DeleteAsync(Guid id)
     {
-        await _repository.DeleteAsync(id);
+        var entity = await _context.Events.FindAsync(id);
+        if (entity == null) throw new KeyNotFoundException();
+        _context.Events.Remove(entity);
+        await _context.SaveChangesAsync();    
     }
 }
