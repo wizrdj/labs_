@@ -39,7 +39,11 @@ public class UserService : IUserService
         var q = _context.Users.AsNoTracking();
 
         if (query.Category.HasValue) q = q.Where(x => x.Category == query.Category.Value);
-        if (!string.IsNullOrWhiteSpace(query.Search)) q = q.Where(x => x.Username.Contains(query.Search) || x.Name.Contains(query.Search));
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var search = query.Search.ToLower();
+            q = q.Where(x => x.Username.ToLower().Contains(search) || x.Name.ToLower().Contains(search));
+        }
 
         var desc = string.Equals(query.SortOrder, "desc", StringComparison.OrdinalIgnoreCase);
         q = query.SortBy?.ToLower() switch

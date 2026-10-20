@@ -276,7 +276,7 @@ namespace SaFit.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "Category");
 
                     b.ToTable("WardrobeItems");
                 });

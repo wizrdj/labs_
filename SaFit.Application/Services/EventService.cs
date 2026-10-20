@@ -49,9 +49,12 @@ public class EventService : IEventService
         if (query.DateFrom.HasValue) q = q.Where(x => x.Date >= query.DateFrom.Value);
         if (query.DateTo.HasValue) q = q.Where(x => x.Date <= query.DateTo.Value);
 
-        // --- ПОИСК по Title ---
+        // --- ПОИСК по Title (без регистра, провайдеро-независимо) ---
         if (!string.IsNullOrWhiteSpace(query.Search))
-            q = q.Where(x => x.Title.Contains(query.Search));
+        {
+            var search = query.Search.ToLower();
+            q = q.Where(x => x.Title.ToLower().Contains(search));
+        }
 
         // --- СОРТИРОВКА (по title или по date, asc/desc) ---
         var desc = string.Equals(query.SortOrder, "desc", StringComparison.OrdinalIgnoreCase);

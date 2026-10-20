@@ -43,7 +43,10 @@ public class OutfitService : IOutfitService
         if (query.UserId.HasValue) q = q.Where(x => x.UserId == query.UserId.Value);
 
         if (!string.IsNullOrWhiteSpace(query.Search))
-            q = q.Where(x => x.Caption.Contains(query.Search));
+        {
+            var search = query.Search.ToLower();
+            q = q.Where(x => x.Caption.ToLower().Contains(search));
+        }
 
         var desc = string.Equals(query.SortOrder, "desc", StringComparison.OrdinalIgnoreCase);
         q = query.SortBy?.ToLower() switch

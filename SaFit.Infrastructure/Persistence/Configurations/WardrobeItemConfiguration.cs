@@ -35,7 +35,8 @@ public class WardrobeItemConfiguration : IEntityTypeConfiguration<WardrobeItem>
         builder.Property(b => b.Formality)
             .HasConversion<string>();
 
-        
+        // Составной индекс: частые выборки «вещи юзера по категории» (WHERE UserId = .. AND Category = ..).
+        builder.HasIndex(b => new { b.UserId, b.Category });
     }
     
 }

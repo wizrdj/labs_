@@ -51,9 +51,12 @@ public class WardrobeItemService : IWardrobeItemService
         if (query.Season.HasValue) q = q.Where(x => x.Season == query.Season.Value);
         if (query.Formality.HasValue) q = q.Where(x => x.Formality == query.Formality.Value);
 
-        // поиск по цвету: Contains → SQL LIKE '%...%' (регистрозависим; на ILike заменим в R4)
+        // поиск по цвету без учёта регистра, провайдеро-независимо (EF → LOWER(col) LIKE LOWER(..))
         if (!string.IsNullOrWhiteSpace(query.Search))
-            q = q.Where(x => x.Color.Contains(query.Search));
+        {
+            var search = query.Search.ToLower();
+            q = q.Where(x => x.Color.ToLower().Contains(search));
+        }
 
         var desc = string.Equals(query.SortOrder, "desc", StringComparison.OrdinalIgnoreCase);
         q = query.SortBy?.ToLower() switch
