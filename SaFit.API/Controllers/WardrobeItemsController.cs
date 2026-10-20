@@ -41,6 +41,13 @@ public class WardrobeItemsController : ControllerBase
         return Ok(items);
     }
 
+    /// <summary>Статистика: число вещей по категориям (GROUP BY в SQL).</summary>
+    [HttpGet("stats/by-category")]
+    [SwaggerOperation(Summary = "Вещи по категориям")]
+    [ProducesResponseType(typeof(List<WardrobeCategoryCountDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<WardrobeCategoryCountDto>>> StatsByCategory()
+        => Ok(await _service.GetStatsByCategoryAsync());
+
     /// <summary>Одна вещь по идентификатору.</summary>
     [HttpGet("{id:guid}")]
     [SwaggerOperation(Summary = "Вещь по Id")]

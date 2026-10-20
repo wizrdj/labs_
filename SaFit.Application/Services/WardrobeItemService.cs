@@ -1,5 +1,6 @@
 using AutoMapper;
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
 using SaFit.Application.Interfaces;
@@ -9,19 +10,18 @@ namespace SaFit.Application.Services;
 
 public class WardrobeItemService : IWardrobeItemService
 {
-    private readonly IWardrobeItemRepository _repository;
+    private readonly IAppDbContext _context;
     private readonly IMapper _mapper;
     private readonly IValidator<CreateWardrobeItemDto> _createValidator;
     private readonly IValidator<UpdateWardrobeItemDto> _updateValidator;
 
-    // Конструктор: зависимости приходят снаружи (DI их подставит сам).
     public WardrobeItemService(
-        IWardrobeItemRepository repository,
+        IAppDbContext context,
         IMapper mapper,
         IValidator<CreateWardrobeItemDto> createValidator,
         IValidator<UpdateWardrobeItemDto> updateValidator)
     {
-        _repository = repository;
+        _context = context;
         _mapper = mapper;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
@@ -29,47 +29,42 @@ public class WardrobeItemService : IWardrobeItemService
 
     public async Task<IEnumerable<WardrobeItemListDto>> GetAllAsync()
     {
-
-        var items = await _repository.GetAllAsync();
+        var items = await _context.WardrobeItems.AsNoTracking().ToListAsync();
         return _mapper.Map<IEnumerable<WardrobeItemListDto>>(items);
     }
 
     public async Task<IEnumerable<WardrobeItemListDto>> GetByUserAsync(Guid userId)
     {
-        var items = await _repository.FindByUserAsync(userId);
+        var items = await _context.WardrobeItems
+            .AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .ToListAsync();
         return _mapper.Map<IEnumerable<WardrobeItemListDto>>(items);
     }
 
     public async Task<PagedResult<WardrobeItemListDto>> GetPagedAsync(WardrobeItemQueryParameters query)
     {
-        // старт: берём все вещи, дальше фильтруем/сортируем в памяти
-        var items = (await _repository.GetAllAsync()).AsEnumerable();
+        // IQueryable — фильтры/сортировка/пагинация транслируются в SQL, а не крутятся в памяти
+        var q = _context.WardrobeItems.AsNoTracking();
 
-        // --- ФИЛЬТРЫ (каждый применяется, только если задан) ---
-        if (query.Category.HasValue) items = items.Where(x => x.Category == query.Category.Value);
-        if (query.Season.HasValue) items = items.Where(x => x.Season == query.Season.Value);
-        if (query.Formality.HasValue) items = items.Where(x => x.Formality == query.Formality.Value);
-        
+        if (query.Category.HasValue) q = q.Where(x => x.Category == query.Category.Value);
+        if (query.Season.HasValue) q = q.Where(x => x.Season == query.Season.Value);
+        if (query.Formality.HasValue) q = q.Where(x => x.Formality == query.Formality.Value);
 
-        // --- ПОИСК по цвету: частичное совпадение, без учёта регистра ---
-        if (!string.IsNullOrWhiteSpace(query.Search)) 
-            items = items.Where(x => x.Color.Contains(query.Search, StringComparison.OrdinalIgnoreCase));
+        // поиск по цвету: Contains → SQL LIKE '%...%' (регистрозависим; на ILike заменим в R4)
+        if (!string.IsNullOrWhiteSpace(query.Search))
+            q = q.Where(x => x.Color.Contains(query.Search));
 
-        // --- СОРТИРОВКА (образец: по цвету или по дате создания, asc/desc) ---
         var desc = string.Equals(query.SortOrder, "desc", StringComparison.OrdinalIgnoreCase);
-        items = query.SortBy?.ToLower() switch
+        q = query.SortBy?.ToLower() switch
         {
-            "color" => desc ? items.OrderByDescending(x => x.Color) : items.OrderBy(x => x.Color),
-            _       => desc ? items.OrderByDescending(x => x.CreatedAt) : items.OrderBy(x => x.CreatedAt),
+            "color" => desc ? q.OrderByDescending(x => x.Color) : q.OrderBy(x => x.Color),
+            _       => desc ? q.OrderByDescending(x => x.CreatedAt) : q.OrderBy(x => x.CreatedAt),
         };
 
-        // --- ВСЕГО (до пагинации!) ---
-        var totalCount = items.Count();
-
-        // --- СТРАНИЦА: пропустить (Page-1)*PageSize, взять PageSize ---
-        items = items.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize);
-
-        var dtos = _mapper.Map<IEnumerable<WardrobeItemListDto>>(items);
+        var totalCount = await q.CountAsync();
+        var pageItems = await q.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync();
+        var dtos = _mapper.Map<IEnumerable<WardrobeItemListDto>>(pageItems);
 
         return new PagedResult<WardrobeItemListDto>
         {
@@ -82,32 +77,48 @@ public class WardrobeItemService : IWardrobeItemService
 
     public async Task<WardrobeItemResponseDto?> GetByIdAsync(Guid id)
     {
-        var item = await _repository.GetByIdAsync(id);
+        var item = await _context.WardrobeItems
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id);
         if (item == null) return null;
-        else return _mapper.Map<WardrobeItemResponseDto>(item);
+        return _mapper.Map<WardrobeItemResponseDto>(item);
+    }
+
+    // Статистика: сколько вещей в каждой категории (GroupBy + Count — один GROUP BY в SQL).
+    public async Task<List<WardrobeCategoryCountDto>> GetStatsByCategoryAsync()
+    {
+        return await _context.WardrobeItems
+            .AsNoTracking()
+            .GroupBy(x => x.Category)
+            .Select(g => new WardrobeCategoryCountDto { Category = g.Key, Count = g.Count() })
+            .ToListAsync();
     }
 
     public async Task<WardrobeItemResponseDto> CreateAsync(CreateWardrobeItemDto dto)
-    { 
-        await _createValidator.ValidateAndThrowAsync(dto);   // упадёт, если невалидно
-        var entity  = _mapper.Map<WardrobeItem>(dto);
-        var created = await _repository.CreateAsync(entity);
-        return _mapper.Map<WardrobeItemResponseDto>(created);
+    {
+        await _createValidator.ValidateAndThrowAsync(dto);
+        var entity = _mapper.Map<WardrobeItem>(dto);
+        _context.WardrobeItems.Add(entity);
+        await _context.SaveChangesAsync();
+        return _mapper.Map<WardrobeItemResponseDto>(entity);
     }
 
     public async Task<WardrobeItemResponseDto> UpdateAsync(Guid id, UpdateWardrobeItemDto dto)
     {
         await _updateValidator.ValidateAndThrowAsync(dto);
-        var entity = await _repository.GetByIdAsync(id);
+        var entity = await _context.WardrobeItems.FindAsync(id);
         if (entity == null) throw new KeyNotFoundException();
         entity.UpdateDetails(dto.PhotoUrl, dto.Color, dto.Category, dto.Season, dto.Formality);
-        var updated = await _repository.UpdateAsync(entity);
-        return _mapper.Map<WardrobeItemResponseDto>(updated);
+        await _context.SaveChangesAsync();
+        return _mapper.Map<WardrobeItemResponseDto>(entity);
     }
 
     public async Task DeleteAsync(Guid id)
     {
-        await _repository.DeleteAsync(id);
+        var entity = await _context.WardrobeItems.FindAsync(id);
+        if (entity == null) throw new KeyNotFoundException();
+        _context.WardrobeItems.Remove(entity);
+        await _context.SaveChangesAsync();
     }
 
     public async Task<BulkOperationResult> BulkCreateAsync(IEnumerable<CreateWardrobeItemDto> dtos)

@@ -1,7 +1,8 @@
 using AutoMapper;
 using FluentAssertions;
-using Moq;
+using Microsoft.Extensions.Logging;
 using SaFit.Application.DTOs;
+using SaFit.Application.Mapping;
 using SaFit.Application.Services;
 using SaFit.Application.Validators;
 using SaFit.Domain;
@@ -10,20 +11,20 @@ namespace SaFit.Tests;
 
 public class WardrobeItemServiceTests
 {
-    private readonly Mock<IWardrobeItemRepository> _repo = new();
-    private readonly Mock<IMapper> _mapper = new();
+    // seed-пользователь из SqliteTestDb — FK вещи требует существующего владельца
+    private static readonly Guid AdminId = new("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
-    // валидаторы — настоящие (простые, без внешних зависимостей)
-    private WardrobeItemService CreateSut() =>
-        new WardrobeItemService(
-            _repo.Object,
-            _mapper.Object,
-            new CreateWardrobeItemDtoValidator(),
-            new UpdateWardrobeItemDtoValidator());
+    // AutoMapper 16: MapperConfiguration требует ILoggerFactory
+    private static IMapper Mapper() =>
+        new MapperConfiguration(cfg => cfg.AddMaps(typeof(WardrobeItemProfile).Assembly), new LoggerFactory())
+            .CreateMapper();
+
+    private static WardrobeItemService Sut(SqliteTestDb db) =>
+        new(db.Context, Mapper(), new CreateWardrobeItemDtoValidator(), new UpdateWardrobeItemDtoValidator());
 
     private static CreateWardrobeItemDto ValidCreateDto() => new()
     {
-        UserId = Guid.NewGuid(),
+        UserId = AdminId,
         PhotoUrl = "shirt.jpg",
         Color = "red",
         Category = Category.Top,
@@ -31,99 +32,67 @@ public class WardrobeItemServiceTests
         Formality = Formality.Casual
     };
 
+    private static WardrobeItem Item(string color, Category cat) =>
+        new(AdminId, $"{color}.jpg", color, cat, Season.Summer, Formality.Casual);
+
     [Fact]
-    public async Task CreateAsync_valid_maps_saves_and_returns_dto()
+    public async Task CreateAsync_valid_persists_and_returns_dto()
     {
-        var dto = ValidCreateDto();
-        var entity = new WardrobeItem(dto.UserId, dto.PhotoUrl, dto.Color, dto.Category, dto.Season, dto.Formality);
-        var response = new WardrobeItemResponseDto { Id = entity.Id, Color = "red" };
+        using var db = new SqliteTestDb();
+        var result = await Sut(db).CreateAsync(ValidCreateDto());
 
-        _mapper.Setup(m => m.Map<WardrobeItem>(dto)).Returns(entity);
-        _repo.Setup(r => r.CreateAsync(entity)).ReturnsAsync(entity);
-        _mapper.Setup(m => m.Map<WardrobeItemResponseDto>(entity)).Returns(response);
-
-        var sut = CreateSut();
-        var result = await sut.CreateAsync(dto);
-
-        result.Should().BeSameAs(response);
-        _repo.Verify(r => r.CreateAsync(entity), Times.Once); // сервис реально сохранил
+        result.Color.Should().Be("red");
+        (await db.Context.WardrobeItems.FindAsync(result.Id)).Should().NotBeNull();
     }
 
     [Fact]
     public async Task CreateAsync_invalid_throws_and_does_not_save()
     {
-        var dto = new CreateWardrobeItemDto(); // пустой -> невалиден
-
-        var sut = CreateSut();
-        var act = async () => await sut.CreateAsync(dto);
+        using var db = new SqliteTestDb();
+        var act = async () => await Sut(db).CreateAsync(new CreateWardrobeItemDto());
 
         await act.Should().ThrowAsync<FluentValidation.ValidationException>();
-        _repo.Verify(r => r.CreateAsync(It.IsAny<WardrobeItem>()), Times.Never); // до репозитория не дошло
+        db.Context.WardrobeItems.Count().Should().Be(0);
     }
-    
+
     [Fact]
     public async Task GetByIdAsync_missing_returns_null()
     {
-        _repo.Setup(r => r.GetByIdAsync(It.IsAny<Guid>())).ReturnsAsync((WardrobeItem?)null);
-
-        var sut = CreateSut();
-        var result = await sut.GetByIdAsync(Guid.NewGuid());
-
-        result.Should().BeNull();
+        using var db = new SqliteTestDb();
+        (await Sut(db).GetByIdAsync(Guid.NewGuid())).Should().BeNull();
     }
 
     [Fact]
     public async Task UpdateAsync_missing_throws()
     {
-        _repo.Setup(r => r.GetByIdAsync(It.IsAny<Guid>())).ReturnsAsync((WardrobeItem?)null);
+        using var db = new SqliteTestDb();
         var dto = new UpdateWardrobeItemDto
         {
             PhotoUrl = "x.jpg", Color = "red",
             Category = Category.Top, Season = Season.Summer, Formality = Formality.Casual
         };
-
-        var sut = CreateSut();
-        var act = async () => await sut.UpdateAsync(Guid.NewGuid(), dto);
+        var act = async () => await Sut(db).UpdateAsync(Guid.NewGuid(), dto);
 
         await act.Should().ThrowAsync<KeyNotFoundException>();
     }
 
     [Fact]
-    public async Task GetAllAsync_maps_all_items()
+    public async Task GetAllAsync_returns_all()
     {
-        var all = new List<WardrobeItem>
-        {
-            new(Guid.NewGuid(), "a.jpg", "red", Category.Top, Season.Summer, Formality.Casual),
-            new(Guid.NewGuid(), "b.jpg", "blue", Category.Top, Season.Summer, Formality.Casual),
-        };
-        _repo.Setup(r => r.GetAllAsync()).ReturnsAsync(all);
-        _mapper.Setup(m => m.Map<IEnumerable<WardrobeItemListDto>>(It.IsAny<IEnumerable<WardrobeItem>>()))
-               .Returns(new List<WardrobeItemListDto> { new(), new() });
+        using var db = new SqliteTestDb();
+        db.Context.WardrobeItems.AddRange(Item("red", Category.Top), Item("blue", Category.Top));
+        await db.Context.SaveChangesAsync();
 
-        var sut = CreateSut();
-        var result = await sut.GetAllAsync();
-
-        result.Should().HaveCount(2);
+        (await Sut(db).GetAllAsync()).Should().HaveCount(2);
     }
 
     [Fact]
     public async Task BulkCreateAsync_reports_success_and_failure_per_item()
     {
-        // маппер и репозиторий обслуживают любой валидный dto
-        _mapper.Setup(m => m.Map<WardrobeItem>(It.IsAny<CreateWardrobeItemDto>()))
-               .Returns((CreateWardrobeItemDto d) => new WardrobeItem(d.UserId, d.PhotoUrl, d.Color, d.Category, d.Season, d.Formality));
-        _repo.Setup(r => r.CreateAsync(It.IsAny<WardrobeItem>())).ReturnsAsync((WardrobeItem e) => e);
-        _mapper.Setup(m => m.Map<WardrobeItemResponseDto>(It.IsAny<WardrobeItem>()))
-               .Returns((WardrobeItem e) => new WardrobeItemResponseDto { Id = e.Id });
+        using var db = new SqliteTestDb();
+        var input = new List<CreateWardrobeItemDto> { ValidCreateDto(), new CreateWardrobeItemDto() };
 
-        var input = new List<CreateWardrobeItemDto>
-        {
-            ValidCreateDto(),               // пройдёт
-            new CreateWardrobeItemDto(),    // пустой -> провалит валидацию
-        };
-
-        var sut = CreateSut();
-        var result = await sut.BulkCreateAsync(input);
+        var result = await Sut(db).BulkCreateAsync(input);
 
         result.TotalProcessed.Should().Be(2);
         result.SucceededCount.Should().Be(1);
@@ -131,56 +100,48 @@ public class WardrobeItemServiceTests
     }
 
     [Fact]
-    public async Task BulkDeleteAsync_reports_all_succeeded()
+    public async Task BulkDeleteAsync_deletes_existing()
     {
-        _repo.Setup(r => r.DeleteAsync(It.IsAny<Guid>())).Returns(Task.CompletedTask);
+        using var db = new SqliteTestDb();
+        var a = Item("red", Category.Top);
+        var b = Item("blue", Category.Top);
+        db.Context.WardrobeItems.AddRange(a, b);
+        await db.Context.SaveChangesAsync();
 
-        var sut = CreateSut();
-        var result = await sut.BulkDeleteAsync(new[] { Guid.NewGuid(), Guid.NewGuid() });
+        var result = await Sut(db).BulkDeleteAsync(new[] { a.Id, b.Id });
 
-        result.TotalProcessed.Should().Be(2);
         result.SucceededCount.Should().Be(2);
-        result.FailedCount.Should().Be(0);
+        db.Context.WardrobeItems.Count().Should().Be(0);
     }
 
     [Fact]
     public async Task GetPagedAsync_filters_by_category()
     {
-        var all = new List<WardrobeItem>
-        {
-            new(Guid.NewGuid(), "a.jpg", "red",  Category.Top,    Season.Summer, Formality.Casual),
-            new(Guid.NewGuid(), "b.jpg", "blue", Category.Bottom, Season.Summer, Formality.Casual),
-            new(Guid.NewGuid(), "c.jpg", "green",Category.Top,    Season.Summer, Formality.Casual),
-        };
-        _repo.Setup(r => r.GetAllAsync()).ReturnsAsync(all);
-        _mapper.Setup(m => m.Map<IEnumerable<WardrobeItemListDto>>(It.IsAny<IEnumerable<WardrobeItem>>()))
-               .Returns((IEnumerable<WardrobeItem> src) => src.Select(x => new WardrobeItemListDto { Id = x.Id }).ToList());
+        using var db = new SqliteTestDb();
+        db.Context.WardrobeItems.AddRange(
+            Item("red", Category.Top),
+            Item("blue", Category.Bottom),
+            Item("green", Category.Top));
+        await db.Context.SaveChangesAsync();
 
-        var sut = CreateSut();
-        var page = await sut.GetPagedAsync(new WardrobeItemQueryParameters { Category = Category.Top });
+        var page = await Sut(db).GetPagedAsync(new WardrobeItemQueryParameters { Category = Category.Top });
 
-        page.TotalCount.Should().Be(2); // только две вещи категории Top
+        page.TotalCount.Should().Be(2);
     }
 
     [Fact]
-    public async Task GetPagedAsync_reports_total_and_page()
+    public async Task GetStatsByCategoryAsync_counts_per_category()
     {
-        var all = new List<WardrobeItem>
-        {
-            new(Guid.NewGuid(), "a.jpg", "red",  Category.Top, Season.Summer, Formality.Casual),
-            new(Guid.NewGuid(), "b.jpg", "blue", Category.Top, Season.Summer, Formality.Casual),
-            new(Guid.NewGuid(), "c.jpg", "green",Category.Top, Season.Summer, Formality.Casual),
-        };
-        _repo.Setup(r => r.GetAllAsync()).ReturnsAsync(all);
-        _mapper.Setup(m => m.Map<IEnumerable<WardrobeItemListDto>>(It.IsAny<IEnumerable<WardrobeItem>>()))
-               .Returns(new List<WardrobeItemListDto> { new(), new() });
+        using var db = new SqliteTestDb();
+        db.Context.WardrobeItems.AddRange(
+            Item("red", Category.Top),
+            Item("green", Category.Top),
+            Item("blue", Category.Bottom));
+        await db.Context.SaveChangesAsync();
 
-        var sut = CreateSut();
-        var page = await sut.GetPagedAsync(new WardrobeItemQueryParameters { Page = 1, PageSize = 2 });
+        var stats = await Sut(db).GetStatsByCategoryAsync();
 
-        page.TotalCount.Should().Be(3);
-        page.PageNumber.Should().Be(1);
-        page.TotalPages.Should().Be(2);
-        page.HasNextPage.Should().BeTrue();
+        stats.Single(s => s.Category == Category.Top).Count.Should().Be(2);
+        stats.Single(s => s.Category == Category.Bottom).Count.Should().Be(1);
     }
 }

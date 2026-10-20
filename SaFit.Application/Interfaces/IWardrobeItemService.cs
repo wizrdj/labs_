@@ -11,6 +11,7 @@ public interface IWardrobeItemService
     Task<IEnumerable<WardrobeItemListDto>> GetByUserAsync(Guid userId);
     Task<PagedResult<WardrobeItemListDto>> GetPagedAsync(WardrobeItemQueryParameters query);
     Task<WardrobeItemResponseDto?> GetByIdAsync(Guid id);
+    Task<List<WardrobeCategoryCountDto>> GetStatsByCategoryAsync();
     Task<WardrobeItemResponseDto> CreateAsync(CreateWardrobeItemDto dto);
     Task<WardrobeItemResponseDto> UpdateAsync(Guid id, UpdateWardrobeItemDto dto);
     Task DeleteAsync(Guid id);
