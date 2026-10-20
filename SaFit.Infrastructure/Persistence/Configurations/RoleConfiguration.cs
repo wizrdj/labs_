@@ -5,10 +5,6 @@ using SaFit.Domain;
 
 public class RoleConfiguration : IEntityTypeConfiguration<Role>
 {
-    public RoleConfiguration()
-    {
-    }
-
     public void Configure(EntityTypeBuilder<Role> builder)
     {
         builder.HasKey(e => e.Id);

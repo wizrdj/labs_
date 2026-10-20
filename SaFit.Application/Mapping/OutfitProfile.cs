@@ -11,9 +11,6 @@ public class OutfitProfile : Profile
         CreateMap<Outfit, OutfitResponseDto>()
             .ForMember(d => d.Items, opt => opt.Ignore());
 
-        CreateMap<Outfit, OutfitListDto>()
-            .ForMember(d => d.ItemCount, opt => opt.MapFrom(s => s.Items.Count));
-
         CreateMap<CreateOutfitDto, Outfit>();
     }
 }

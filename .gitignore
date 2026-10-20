@@ -493,3 +493,6 @@ TestResults/
 
 # Учебные заметки к защите Лабы 3 — не в сдачу
 DEFENSE_LAB3.md
+
+# SQLite-файлы (Rider создаёт identifier.sqlite при открытии Database-тула)
+*.sqlite

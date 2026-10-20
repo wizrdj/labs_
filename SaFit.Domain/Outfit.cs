@@ -10,7 +10,6 @@ public class Outfit : BaseEntity
     public string Caption { get; private set; }
 
     // Реальная M2M-связь на вещи через промежуточную таблицу (с полем Position).
-    // окончательно удалим в Фазе 6, когда сервис начнёт писать OutfitItem.
     public ICollection<OutfitItem> Items { get; private set; } = new List<OutfitItem>();
 
     public Outfit(Guid userId, Guid? eventId, string caption)

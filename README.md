@@ -43,25 +43,43 @@ dotnet ef migrations add <Name> --project SaFit.Infrastructure --startup-project
 dotnet ef database update      --project SaFit.Infrastructure --startup-project SaFit.API
 ```
 
-История миграций: `Initial` → `Relationships` → `OutfitItemManyToMany` → `RolesAndSeed` → `Follows`.
+История миграций: `Initial` → `Relationships` → `OutfitItemManyToMany` → `RolesAndSeed` →
+`Follows` → `DropOutfitWardrobeItemIds` → `WardrobeItemCompositeIndex`.
 
 ## Работа с данными (Задание 3)
 
-`UserService` переведён на `IAppDbContext` целиком и демонстрирует требуемые техники:
+**Все четыре сервиса** работают через `IAppDbContext` (EF Core), файловых репозиториев нет.
+Применённые техники:
 
-- `AsNoTracking()` на всех чтениях;
-- `Where` / `OrderBy` / пагинация с метаданными / поиск (`GetPagedAsync`);
-- **`GroupBy` + `Count`** — статистика по категориям (`GetStatsByCategoryAsync`, один `GROUP BY` в SQL);
-- **`Select`-проекция** счётчиков без загрузки коллекций и без N+1 (`GetProfileAsync`);
-- **`Include` / `ThenInclude`** — загрузка ролей (`GetWithRolesAsync`);
-- `AnyAsync` (SQL `EXISTS`) — проверка уникальности username.
+- `AsNoTracking()` на всех чтениях; `Where` / `OrderBy` / пагинация с метаданными на `IQueryable`
+  (фильтры транслируются в SQL, не крутятся в памяти);
+- регистронезависимый поиск через `ToLower().Contains()` → SQL `LOWER(col) LIKE LOWER(..)`
+  (провайдеро-независимо, без привязки Application к Npgsql);
+- **`GroupBy` + `Count`** — статистика по категориям (`UserService.GetStatsByCategoryAsync`,
+  `WardrobeItemService.GetStatsByCategoryAsync`), один `GROUP BY` в SQL;
+- **`Select`-проекция** счётчиков без загрузки коллекций и без N+1 (`UserService.GetProfileAsync`);
+- **`Include` / `ThenInclude`** — роли юзера (`UserService.GetWithRolesAsync`) и состав образа
+  (`OutfitService.GetByIdAsync`: Outfit → OutfitItems → WardrobeItem);
+- запись M2M с полем `Position` (`OutfitService.CreateAsync` пишет строки `OutfitItem`);
+- `AnyAsync` (SQL `EXISTS`) — проверка уникальности username (в валидаторе, против базы).
 
-## Транзакция (Задание 4)
+Индексы: уникальный на `Users.Username`, составной `WardrobeItems(UserId, Category)`, плюс
+автоматические на всех внешних ключах.
 
-`UserService.SetRolesAsync` — замена набора ролей пользователя: **два `SaveChangesAsync`**
-(удаление старых связок + вставка новых) в явной транзакции (`BeginTransactionAsync`).
-При бизнес-ошибке (передана несуществующая роль) — `RollbackAsync`: оба шага откатываются,
-пользователь не остаётся без ролей. Проверено эндпоинтами и тестом.
+## Транзакции (Задание 4)
+
+Две явные транзакции, построенные по одному принципу: **два `SaveChangesAsync`** с бизнес-проверкой
+между ними, откат первого шага при ошибке (один `SaveChanges` был бы атомарен сам — транзакция
+оправдана именно двумя шагами).
+
+- `UserService.SetRolesAsync` — замена набора ролей: удаление старых связок + вставка новых.
+  При несуществующей роли — `RollbackAsync`, пользователь не остаётся без ролей.
+- `OutfitService.UpdateAsync` — замена состава образа: удаление старых `OutfitItem` + вставка новых
+  с `Position`. При несуществующей вещи — откат, образ не повисает с пустым составом (старый состав
+  сохраняется).
+
+Откат `SetRolesAsync` покрыт тестом на реальной транзакции SQLite; `OutfitService.UpdateAsync`
+проверен через эндпоинты (PUT со сменой состава и PUT с несуществующей вещью → откат).
 
 ## Архитектура
 
@@ -96,10 +114,10 @@ dotnet test
 (in-memory, соединение держится открытым) — ближе к Postgres, чем InMemory-провайдер: есть FK,
 уникальные индексы и настоящие транзакции (на них проверяется откат `SetRolesAsync`).
 
-## Состояние перехода на EF Core
+## Переход на EF Core завершён
 
-`UserService` переведён на `IAppDbContext` полностью (показательный сервис Задания 3/4).
-`Outfit`/`Event`/`WardrobeItem`-сервисы пока используют файловые репозитории Лабы №2 и
-переводятся на контекст в следующей итерации; на этот период поле `Outfit.WardrobeItemIds`
-(`uuid[]`) сосуществует с таблицей `OutfitItem`, которая его замещает. Схема БД (Задания 1–2),
-специализированные запросы и транзакция (Задания 3–4) реализованы на EF Core.
+Проект полностью переведён на базу: все четыре сервиса работают через `IAppDbContext`,
+файловое хранилище Лабы №2 (`FileStorageRepository<T>`, `I*Repository`, `StorageOptions`)
+удалено. Generic Repository / Unit of Work поверх EF Core сознательно не вводились (`DbContext`
+и есть UoW). Старое поле `Outfit.WardrobeItemIds` (`uuid[]`) убрано миграцией — его полностью
+заменила промежуточная таблица `OutfitItem` с полем `Position`.

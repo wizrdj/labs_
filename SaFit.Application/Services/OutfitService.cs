@@ -29,16 +29,23 @@ public class OutfitService : IOutfitService
 
     public async Task<IEnumerable<OutfitListDto>> GetAllAsync()
     {
-        var items = await _context.Outfits.AsNoTracking().Include(o => o.Items).ToListAsync();
-        return _mapper.Map<IEnumerable<OutfitListDto>>(items);
+        // Проекция вместо Include: ItemCount считается подзапросом COUNT в SQL,
+        // строки OutfitItem не загружаются.
+        return await _context.Outfits
+            .AsNoTracking()
+            .Select(o => new OutfitListDto
+            {
+                Id = o.Id,
+                UserId = o.UserId,
+                Caption = o.Caption,
+                ItemCount = o.Items.Count
+            })
+            .ToListAsync();
     }
 
     public async Task<PagedResult<OutfitListDto>> GetPagedAsync(OutfitQueryParameters query)
     {
-        IQueryable<Outfit> q = _context.Outfits
-            .AsNoTracking()
-            .Include(o => o.Items);
-
+        IQueryable<Outfit> q = _context.Outfits.AsNoTracking();
 
         if (query.UserId.HasValue) q = q.Where(x => x.UserId == query.UserId.Value);
 
@@ -56,11 +63,18 @@ public class OutfitService : IOutfitService
         };
 
         var totalCount = await q.CountAsync();
-        var pageItems = await q
+        // Проекция в DTO прямо в запросе: ItemCount — подзапрос COUNT, коллекция не грузится.
+        var dtos = await q
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
+            .Select(o => new OutfitListDto
+            {
+                Id = o.Id,
+                UserId = o.UserId,
+                Caption = o.Caption,
+                ItemCount = o.Items.Count
+            })
             .ToListAsync();
-        var dtos = _mapper.Map<IEnumerable<OutfitListDto>>(pageItems);
 
         return new PagedResult<OutfitListDto>
         {
@@ -96,10 +110,44 @@ public class OutfitService : IOutfitService
     public async Task<OutfitResponseDto> UpdateAsync(Guid id, UpdateOutfitDto dto)
     {
         await _updateValidator.ValidateAndThrowAsync(dto);
-        var entity =  await _context.Outfits.FindAsync(id);
-        if (entity == null) throw new KeyNotFoundException();
-        entity.UpdateDetails(dto.EventId, dto.Caption);
-        await _context.SaveChangesAsync();
+
+        // Явная транзакция: два SaveChanges (удаление старого состава + вставка нового) с
+        // бизнес-проверкой между ними. Один SaveChanges был бы атомарен сам — здесь транзакция
+        // оправдана именно двумя шагами и откатом первого при несуществующей вещи.
+        await using var tx = await _context.Database.BeginTransactionAsync();
+        try
+        {
+            var entity = await _context.Outfits.FindAsync(id);   // с трекингом — чтобы UpdateDetails сохранился
+            if (entity == null) throw new KeyNotFoundException();
+            entity.UpdateDetails(dto.EventId, dto.Caption);
+
+            // 1. удалить старые строки состава этого образа
+            var current = await _context.OutfitItems
+                .Where(oi => oi.OutfitId == id)
+                .ToListAsync();
+            _context.OutfitItems.RemoveRange(current);
+            await _context.SaveChangesAsync();            // первый SaveChanges
+
+            // 2. бизнес-проверка: каждая переданная вещь реально существует
+            foreach (var wardrobeItemId in dto.WardrobeItemIds)
+            {
+                var exists = await _context.WardrobeItems.AnyAsync(w => w.Id == wardrobeItemId);
+                if (!exists) throw new KeyNotFoundException($"Вещь {wardrobeItemId} не найдена");
+            }
+
+            // 3. добавить новый состав с Position = порядок в списке
+            for (int i = 0; i < dto.WardrobeItemIds.Count; i++)
+                _context.OutfitItems.Add(new OutfitItem(id, dto.WardrobeItemIds[i], i));
+            await _context.SaveChangesAsync();            // второй SaveChanges
+
+            await tx.CommitAsync();
+        }
+        catch
+        {
+            await tx.RollbackAsync();   // любая ошибка — откат ОБОИХ SaveChanges
+            throw;
+        }
+
         return (await GetByIdAsync(id))!;
     }
 

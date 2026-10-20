@@ -23,9 +23,6 @@ public class OutfitConfiguration : IEntityTypeConfiguration<Outfit>
         builder.Property(x => x.Caption)
             .IsRequired()
             .HasMaxLength(255);
-
-        // Примечание: столбец WardrobeItemIds (uuid[]) пока остаётся — его заменяет таблица
-        // OutfitItem. Старое представление снимем в Фазе 6, когда сервис начнёт писать OutfitItem.
     }
     
 }
