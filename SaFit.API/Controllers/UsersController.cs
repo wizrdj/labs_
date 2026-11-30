@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SaFit.API.Authorization;
+using SaFit.Domain;
 using Swashbuckle.AspNetCore.Annotations;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
@@ -6,8 +9,11 @@ using SaFit.Application.Interfaces;
 
 namespace SaFit.API.Controllers;
 
-/// <summary>Пользователи SaFit: CRUD, пагинация, поиск по username/имени.</summary>
+/// <summary>Пользователи SaFit: CRUD, пагинация, поиск. Список и управление — Admin/Moderator, свой профиль — владелец.</summary>
+/// <response code="401">Нет токена</response>
+/// <response code="403">Недостаточно прав</response>
 [ApiController]
+[Authorize]   // всё ниже требует аутентификации; уровень доступа уточняется на методах
 [Route("api/[controller]")] // => /api/users
 [Produces("application/json")]
 [Tags("Пользователи")]
@@ -22,6 +28,7 @@ public class UsersController : ControllerBase
 
     /// <summary>Список пользователей (страница).</summary>
     [HttpGet]
+    [Authorize(Policy = Policies.RequireModeratorOrAdmin)]
     [SwaggerOperation(Summary = "Список пользователей")]
     [ProducesResponseType(typeof(PagedResult<UserListDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<UserListDto>>> GetAll([FromQuery] UserQueryParameters query)
@@ -43,6 +50,7 @@ public class UsersController : ControllerBase
 
     /// <summary>Статистика: число пользователей по категориям (GROUP BY в SQL).</summary>
     [HttpGet("stats/by-category")]
+    [Authorize(Policy = Policies.CanViewStatistics)]   // permission-based: право из базы
     [SwaggerOperation(Summary = "Пользователи по категориям")]
     [ProducesResponseType(typeof(List<CategoryCountDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<CategoryCountDto>>> StatsByCategory()
@@ -72,6 +80,7 @@ public class UsersController : ControllerBase
 
     /// <summary>Заменить роли пользователя (явная транзакция: удаление + вставка, откат при ошибке).</summary>
     [HttpPut("{id:guid}/roles")]
+    [Authorize(Policy = Policies.CanManageRoles)]
     [SwaggerOperation(Summary = "Заменить роли пользователя")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -81,9 +90,10 @@ public class UsersController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Создать пользователя (username уникален).</summary>
+    /// <summary>Создать пользователя от имени администратора (обычная регистрация — /api/auth/register).</summary>
     [HttpPost]
-    [SwaggerOperation(Summary = "Создать пользователя")]
+    [Authorize(Roles = RoleNames.Admin)]
+    [SwaggerOperation(Summary = "Создать пользователя (админ)")]
     [ProducesResponseType(typeof(UserResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<UserResponseDto>> Create(CreateUserDto dto)
@@ -92,9 +102,10 @@ public class UsersController : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
-    /// <summary>Обновить профиль.</summary>
+    /// <summary>Обновить профиль: свой — любой пользователь, чужой — Admin/Moderator (проверка в сервисе → 403).</summary>
     [HttpPut("{id:guid}")]
     [SwaggerOperation(Summary = "Обновить пользователя")]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(UserResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -103,8 +114,9 @@ public class UsersController : ControllerBase
         return Ok(await _service.UpdateAsync(id, dto));
     }
 
-    /// <summary>Удалить пользователя.</summary>
+    /// <summary>Удалить пользователя (soft delete). Только с правом CanManageUsers.</summary>
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.CanManageUsers)]
     [SwaggerOperation(Summary = "Удалить пользователя")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Delete(Guid id)

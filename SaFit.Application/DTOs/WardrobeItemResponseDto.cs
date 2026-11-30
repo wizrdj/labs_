@@ -3,7 +3,7 @@ using SaFit.Domain;
 namespace SaFit.Application.DTOs;
 
 // Что сервер ОТДАЁТ клиенту по одной вещи — полная карточка, включая серверные поля.
-public class WardrobeItemResponseDto
+public class WardrobeItemResponseDto : SaFit.Application.Common.IOwnedResource
 {
     public Guid Id { get; set; }
     public Guid UserId { get; set; }

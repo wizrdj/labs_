@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using SaFit.Application.Common;
 
 namespace SaFit.API.Middleware;
 
@@ -23,21 +24,35 @@ public class ExceptionHandlingMiddleware
         }
         catch (ValidationException ex) // от FluentValidation -> 400 Bad Request
         {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            context.Response.ContentType = "application/json";
-            var errors = ex.Errors.Select(e => new { e.PropertyName, e.ErrorMessage });
-            await context.Response.WriteAsync(JsonSerializer.Serialize(new { errors }));
+            var errors = ex.Errors.Any()
+                ? ex.Errors.Select(e => new { e.PropertyName, e.ErrorMessage }).ToList()
+                : new[] { new { PropertyName = "", ErrorMessage = ex.Message } }.ToList();
+            await WriteAsync(context, StatusCodes.Status400BadRequest, new { errors });
         }
-        catch (KeyNotFoundException) // сущность не найдена -> 404 Not Found
+        catch (AuthenticationException ex) // неверный пароль / недействительный refresh -> 401
         {
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            await WriteAsync(context, StatusCodes.Status401Unauthorized, new { error = ex.Message });
+        }
+        catch (ForbiddenAccessException ex) // чужой ресурс -> 403
+        {
+            await WriteAsync(context, StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (KeyNotFoundException ex) // сущность не найдена -> 404 Not Found
+        {
+            await WriteAsync(context, StatusCodes.Status404NotFound,
+                new { error = string.IsNullOrEmpty(ex.Message) ? "Не найдено." : ex.Message });
         }
         catch (DbUpdateException) // нарушение уникального индекса/FK (напр. гонка по username) -> 409 Conflict
         {
-            context.Response.StatusCode = StatusCodes.Status409Conflict;
-            context.Response.ContentType = "application/json";
-            await context.Response.WriteAsync(JsonSerializer.Serialize(
-                new { error = "Конфликт: нарушено ограничение уникальности или ссылочной целостности." }));
+            await WriteAsync(context, StatusCodes.Status409Conflict,
+                new { error = "Конфликт: нарушено ограничение уникальности или ссылочной целостности." });
         }
+    }
+
+    private static async Task WriteAsync(HttpContext context, int status, object body)
+    {
+        context.Response.StatusCode = status;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsync(JsonSerializer.Serialize(body));
     }
 }

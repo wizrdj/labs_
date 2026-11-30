@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SaFit.API.Authorization;
 using Swashbuckle.AspNetCore.Annotations;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
@@ -6,8 +8,11 @@ using SaFit.Application.Interfaces;
 
 namespace SaFit.API.Controllers;
 
-/// <summary>Вещи цифрового гардероба пользователя: CRUD, пагинация, поиск, bulk.</summary>
+/// <summary>Вещи цифрового гардероба: CRUD, пагинация, поиск, bulk. Пользователь видит только свои вещи, Admin/Moderator — все.</summary>
+/// <response code="401">Нет токена</response>
+/// <response code="403">Чужая вещь</response>
 [ApiController]
+[Authorize]
 [Route("api/[controller]")] // => /api/wardrobeitems
 [Produces("application/json")]
 [Tags("Гардероб")]
@@ -31,7 +36,7 @@ public class WardrobeItemsController : ControllerBase
         return Ok(page);
     }
 
-    /// <summary>Все вещи конкретного пользователя — бизнес-эндпоинт через FindByUserAsync.</summary>
+    /// <summary>Вещи конкретного пользователя. Чужой гардероб — только Admin/Moderator.</summary>
     [HttpGet("by-user/{userId:guid}")]
     [SwaggerOperation(Summary = "Вещи пользователя")]
     [ProducesResponseType(typeof(IEnumerable<WardrobeItemListDto>), StatusCodes.Status200OK)]
@@ -43,7 +48,8 @@ public class WardrobeItemsController : ControllerBase
 
     /// <summary>Статистика: число вещей по категориям (GROUP BY в SQL).</summary>
     [HttpGet("stats/by-category")]
-    [SwaggerOperation(Summary = "Вещи по категориям")]
+    [Authorize(Policy = Policies.RequirePremiumSubscription)]   // claim-based: SubscriptionLevel=Premium из UserClaim
+    [SwaggerOperation(Summary = "Вещи по категориям (Premium)")]
     [ProducesResponseType(typeof(List<WardrobeCategoryCountDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<WardrobeCategoryCountDto>>> StatsByCategory()
         => Ok(await _service.GetStatsByCategoryAsync());
@@ -60,7 +66,7 @@ public class WardrobeItemsController : ControllerBase
         return Ok(item);
     }
 
-    /// <summary>Создать вещь.</summary>
+    /// <summary>Создать вещь. Владелец — текущий пользователь из токена, в теле запроса UserId нет.</summary>
     [HttpPost]
     [SwaggerOperation(Summary = "Создать вещь")]
     [ProducesResponseType(typeof(WardrobeItemResponseDto), StatusCodes.Status201Created)]

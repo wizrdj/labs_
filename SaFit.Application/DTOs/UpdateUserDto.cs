@@ -2,10 +2,12 @@ using SaFit.Domain;
 
 namespace SaFit.Application.DTOs;
 
-// Username не меняем — это хэндл. Id из маршрута.
+// Username и Email не меняем — это идентификаторы. Id из маршрута.
 public class UpdateUserDto
 {
-    public string Name { get; set; } = string.Empty;
-    public DateTime BirthDate { get; set; }
+    public string FirstName { get; set; } = string.Empty;
+    public string LastName { get; set; } = string.Empty;
+    public DateTime? DateOfBirth { get; set; }
+    public string? PhoneNumber { get; set; }
     public UserCategory Category { get; set; }
 }

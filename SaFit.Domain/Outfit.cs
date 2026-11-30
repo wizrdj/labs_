@@ -12,6 +12,7 @@ public class Outfit : BaseEntity
     // Реальная M2M-связь на вещи через промежуточную таблицу (с полем Position).
     public ICollection<OutfitItem> Items { get; private set; } = new List<OutfitItem>();
 
+
     public Outfit(Guid userId, Guid? eventId, string caption)
     {
         UserId = userId;

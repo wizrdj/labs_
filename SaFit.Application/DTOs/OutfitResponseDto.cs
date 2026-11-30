@@ -2,7 +2,7 @@ namespace SaFit.Application.DTOs;
 
 // Полная карточка образа. Items — СВЯЗАННЫЕ данные (вещи по WardrobeItemIds),
 // подтягиваются сервисом из репозитория вещей (демонстрация "GET по id со связанными данными").
-public class OutfitResponseDto
+public class OutfitResponseDto : SaFit.Application.Common.IOwnedResource
 {
     public Guid Id { get; set; }
     public Guid UserId { get; set; }

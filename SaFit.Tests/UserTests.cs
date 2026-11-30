@@ -1,69 +1,75 @@
 using FluentAssertions;
-using SaFit.Application.DTOs;
-using SaFit.Application.Validators;
 using SaFit.Domain;
 
 namespace SaFit.Tests;
 
 public class UserTests
 {
-    // --- доменный бизнес-метод CanFollow ---
+    private static User NewUser() =>
+        new("den@test.app", "den", "hash", "salt", "Денис", "Т", new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), null, UserCategory.All);
 
     [Fact]
     public void CanFollow_other_user_is_true()
     {
-        var user = new User("den", "Денис", new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), UserCategory.All);
+        var user = NewUser();
         user.CanFollow(Guid.NewGuid()).Should().BeTrue();
     }
 
     [Fact]
     public void CanFollow_self_is_false()
     {
-        var user = new User("den", "Денис", new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), UserCategory.All);
+        var user = NewUser();
         user.CanFollow(user.Id).Should().BeFalse();
     }
 
-    // --- валидатор с асинхронной проверкой уникальности ---
-
-    private static CreateUserDto ValidDto() => new()
-    {
-        Username = "den",
-        Name = "Денис",
-        BirthDate = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        Category = UserCategory.All
-    };
-
     [Fact]
-    public async Task Validator_passes_when_username_free()
+    public void New_user_is_active_and_not_confirmed()
     {
-        using var db = new SqliteTestDb();
-        // "den" в seed отсутствует (там только "admin")
-        var result = await new CreateUserDtoValidator(db.Context).ValidateAsync(ValidDto());
-
-        result.IsValid.Should().BeTrue();
+        var user = NewUser();
+        user.IsActive.Should().BeTrue();
+        user.IsEmailConfirmed.Should().BeFalse();
+        user.CanLogin().Should().BeTrue();
     }
 
     [Fact]
-    public async Task Validator_fails_when_username_taken()
+    public void ConfirmEmail_accepts_only_matching_token()
     {
-        using var db = new SqliteTestDb();
-        var dto = ValidDto();
-        dto.Username = "admin"; // есть в seed базы
+        var user = NewUser();
+        user.SetEmailConfirmationToken("abc");
 
-        var result = await new CreateUserDtoValidator(db.Context).ValidateAsync(dto);
+        user.ConfirmEmail("wrong").Should().BeFalse();
+        user.IsEmailConfirmed.Should().BeFalse();
 
-        result.IsValid.Should().BeFalse();
+        user.ConfirmEmail("abc").Should().BeTrue();
+        user.IsEmailConfirmed.Should().BeTrue();
+        user.ConfirmEmail("abc").Should().BeFalse();   // одноразовый
     }
 
     [Fact]
-    public async Task Validator_fails_when_birthdate_in_future()
+    public void PasswordResetToken_expires()
     {
-        using var db = new SqliteTestDb();
-        var dto = ValidDto();
-        dto.BirthDate = DateTime.UtcNow.AddYears(1);
+        var user = NewUser();
+        user.SetPasswordResetToken("t", TimeSpan.FromMinutes(-1));   // уже истёк
+        user.IsPasswordResetTokenValid("t").Should().BeFalse();
 
-        var result = await new CreateUserDtoValidator(db.Context).ValidateAsync(dto);
+        user.SetPasswordResetToken("t", TimeSpan.FromMinutes(10));
+        user.IsPasswordResetTokenValid("t").Should().BeTrue();
+        user.IsPasswordResetTokenValid("other").Should().BeFalse();
+    }
 
-        result.IsValid.Should().BeFalse();
+    [Fact]
+    public void SoftDelete_blocks_login()
+    {
+        var user = NewUser();
+        user.SoftDelete();
+        user.IsDeleted.Should().BeTrue();
+        user.CanLogin().Should().BeFalse();
+    }
+
+    [Fact]
+    public void Age_is_computed_from_date_of_birth()
+    {
+        var user = NewUser();
+        user.Age.Should().BeGreaterThanOrEqualTo(26);
     }
 }

@@ -8,8 +8,10 @@ public class UserProfile : Profile
 {
     public UserProfile()
     {
-        CreateMap<User, UserResponseDto>();
+        // Roles заполняет сервис (Include UserRoles → Role), AutoMapper их не знает.
+        CreateMap<User, UserResponseDto>()
+            .ForMember(d => d.Roles, opt => opt.MapFrom(s => s.UserRoles.Where(ur => ur.Role != null).Select(ur => ur.Role!.Name).ToList()));
         CreateMap<User, UserListDto>();
-        CreateMap<CreateUserDto, User>();
+        CreateMap<SecurityAuditLog, AuditLogDto>();
     }
 }

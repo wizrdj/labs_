@@ -14,44 +14,52 @@ public class WardrobeItemService : IWardrobeItemService
     private readonly IMapper _mapper;
     private readonly IValidator<CreateWardrobeItemDto> _createValidator;
     private readonly IValidator<UpdateWardrobeItemDto> _updateValidator;
+    private readonly ICurrentUser _currentUser;
 
     public WardrobeItemService(
         IAppDbContext context,
         IMapper mapper,
         IValidator<CreateWardrobeItemDto> createValidator,
-        IValidator<UpdateWardrobeItemDto> updateValidator)
+        IValidator<UpdateWardrobeItemDto> updateValidator,
+        ICurrentUser currentUser)
     {
         _context = context;
         _mapper = mapper;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
+        _currentUser = currentUser;
     }
+
+    // Фильтрация по роли (Задание 11): Admin/Moderator видят всё, остальные — только свои.
+    private IQueryable<WardrobeItem> Visible() =>
+        _currentUser.IsModeratorOrAdmin
+            ? _context.WardrobeItems.AsNoTracking()
+            : _context.WardrobeItems.AsNoTracking().Where(x => x.UserId == _currentUser.Id);
 
     public async Task<IEnumerable<WardrobeItemListDto>> GetAllAsync()
     {
-        var items = await _context.WardrobeItems.AsNoTracking().ToListAsync();
+        var items = await Visible().ToListAsync();
         return _mapper.Map<IEnumerable<WardrobeItemListDto>>(items);
     }
 
     public async Task<IEnumerable<WardrobeItemListDto>> GetByUserAsync(Guid userId)
     {
-        var items = await _context.WardrobeItems
-            .AsNoTracking()
-            .Where(x => x.UserId == userId)
-            .ToListAsync();
+        // Чужой гардероб — только модератору/админу.
+        if (!_currentUser.CanAccess(userId)) throw new ForbiddenAccessException("Чужой гардероб недоступен.");
+
+        var items = await _context.WardrobeItems.AsNoTracking().Where(x => x.UserId == userId).ToListAsync();
         return _mapper.Map<IEnumerable<WardrobeItemListDto>>(items);
     }
 
     public async Task<PagedResult<WardrobeItemListDto>> GetPagedAsync(WardrobeItemQueryParameters query)
     {
         // IQueryable — фильтры/сортировка/пагинация транслируются в SQL, а не крутятся в памяти
-        var q = _context.WardrobeItems.AsNoTracking();
+        var q = Visible();
 
         if (query.Category.HasValue) q = q.Where(x => x.Category == query.Category.Value);
         if (query.Season.HasValue) q = q.Where(x => x.Season == query.Season.Value);
         if (query.Formality.HasValue) q = q.Where(x => x.Formality == query.Formality.Value);
 
-        // поиск по цвету без учёта регистра, провайдеро-независимо (EF → LOWER(col) LIKE LOWER(..))
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var search = query.Search.ToLower();
@@ -67,11 +75,10 @@ public class WardrobeItemService : IWardrobeItemService
 
         var totalCount = await q.CountAsync();
         var pageItems = await q.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync();
-        var dtos = _mapper.Map<IEnumerable<WardrobeItemListDto>>(pageItems);
 
         return new PagedResult<WardrobeItemListDto>
         {
-            Items = dtos,
+            Items = _mapper.Map<IEnumerable<WardrobeItemListDto>>(pageItems),
             PageNumber = query.Page,
             PageSize = query.PageSize,
             TotalCount = totalCount
@@ -80,27 +87,26 @@ public class WardrobeItemService : IWardrobeItemService
 
     public async Task<WardrobeItemResponseDto?> GetByIdAsync(Guid id)
     {
-        var item = await _context.WardrobeItems
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Id == id);
+        var item = await _context.WardrobeItems.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
         if (item == null) return null;
+        if (!_currentUser.CanAccess(item.UserId)) throw new ForbiddenAccessException("Чужая вещь недоступна.");
         return _mapper.Map<WardrobeItemResponseDto>(item);
     }
 
-    // Статистика: сколько вещей в каждой категории (GroupBy + Count — один GROUP BY в SQL).
+    // Статистика по видимым вещам (GroupBy + Count — один GROUP BY в SQL).
     public async Task<List<WardrobeCategoryCountDto>> GetStatsByCategoryAsync()
     {
-        return await _context.WardrobeItems
-            .AsNoTracking()
+        return await Visible()
             .GroupBy(x => x.Category)
             .Select(g => new WardrobeCategoryCountDto { Category = g.Key, Count = g.Count() })
             .ToListAsync();
     }
 
+    // Владелец — из токена (ICurrentUser), не из DTO: подменить нельзя.
     public async Task<WardrobeItemResponseDto> CreateAsync(CreateWardrobeItemDto dto)
     {
         await _createValidator.ValidateAndThrowAsync(dto);
-        var entity = _mapper.Map<WardrobeItem>(dto);
+        var entity = new WardrobeItem(_currentUser.Id, dto.PhotoUrl, dto.Color, dto.Category, dto.Season, dto.Formality);
         _context.WardrobeItems.Add(entity);
         await _context.SaveChangesAsync();
         return _mapper.Map<WardrobeItemResponseDto>(entity);
@@ -111,6 +117,8 @@ public class WardrobeItemService : IWardrobeItemService
         await _updateValidator.ValidateAndThrowAsync(dto);
         var entity = await _context.WardrobeItems.FindAsync(id);
         if (entity == null) throw new KeyNotFoundException();
+        if (!_currentUser.CanAccess(entity.UserId)) throw new ForbiddenAccessException("Редактировать можно только свои вещи.");
+
         entity.UpdateDetails(dto.PhotoUrl, dto.Color, dto.Category, dto.Season, dto.Formality);
         await _context.SaveChangesAsync();
         return _mapper.Map<WardrobeItemResponseDto>(entity);
@@ -120,6 +128,8 @@ public class WardrobeItemService : IWardrobeItemService
     {
         var entity = await _context.WardrobeItems.FindAsync(id);
         if (entity == null) throw new KeyNotFoundException();
+        if (!_currentUser.CanAccess(entity.UserId)) throw new ForbiddenAccessException("Удалять можно только свои вещи.");
+
         _context.WardrobeItems.Remove(entity);
         await _context.SaveChangesAsync();
     }
@@ -133,7 +143,7 @@ public class WardrobeItemService : IWardrobeItemService
         {
             try
             {
-                var created = await CreateAsync(dto);   // переиспользуем — там валидация+маппинг+сохранение
+                var created = await CreateAsync(dto);
                 result.Results.Add(new BulkItemResult { Index = index, Success = true, Id = created.Id });
             }
             catch (Exception ex)
@@ -145,7 +155,7 @@ public class WardrobeItemService : IWardrobeItemService
 
         result.TotalProcessed = result.Results.Count;
         result.SucceededCount = result.Results.Count(r => r.Success);
-        result.FailedCount    = result.Results.Count(r => !r.Success);
+        result.FailedCount = result.Results.Count(r => !r.Success);
         return result;
     }
 
@@ -170,7 +180,7 @@ public class WardrobeItemService : IWardrobeItemService
 
         result.TotalProcessed = result.Results.Count;
         result.SucceededCount = result.Results.Count(r => r.Success);
-        result.FailedCount    = result.Results.Count(r => !r.Success);
+        result.FailedCount = result.Results.Count(r => !r.Success);
         return result;
     }
 }

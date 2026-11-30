@@ -8,12 +8,10 @@ public class CreateWardrobeItemDtoValidator : AbstractValidator<CreateWardrobeIt
 {
     public CreateWardrobeItemDtoValidator()
     {
-        // образец: UserId обязателен (для Guid NotEmpty = не Guid.Empty)
-        RuleFor(x => x.UserId).NotEmpty();
-        RuleFor(x =>x.PhotoUrl).NotEmpty().MaximumLength(500);
-        RuleFor(x=>x.Color).NotEmpty().MaximumLength(50);
-        RuleFor(x=>x.Category).IsInEnum();
-        RuleFor(x=>x.Season).IsInEnum();
-        RuleFor(x=>x.Formality).IsInEnum();
+        RuleFor(x => x.PhotoUrl).NotEmpty().MaximumLength(500);
+        RuleFor(x => x.Color).NotEmpty().MaximumLength(50);
+        RuleFor(x => x.Category).IsInEnum();
+        RuleFor(x => x.Season).IsInEnum();
+        RuleFor(x => x.Formality).IsInEnum();
     }
 }

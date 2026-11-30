@@ -3,8 +3,8 @@ using SaFit.Application.DTOs;
 
 namespace SaFit.Application.Interfaces;
 
-// Контракт сервиса: что умеет слой приложения для вещей гардероба.
-// Наружу (в контроллер) ходят ТОЛЬКО DTO — сущность WardrobeItem здесь не светится.
+// Контракт сервиса вещей. Владелец берётся из ICurrentUser: обычный пользователь видит и правит
+// только свои вещи, Admin/Moderator — любые.
 public interface IWardrobeItemService
 {
     Task<IEnumerable<WardrobeItemListDto>> GetAllAsync();

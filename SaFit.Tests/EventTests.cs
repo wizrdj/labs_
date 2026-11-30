@@ -31,7 +31,6 @@ public class EventTests
 
     private static CreateEventDto ValidDto() => new()
     {
-        UserId = Guid.NewGuid(),
         Title = "Собеседование",
         Type = EventType.Interview,
         Date = DateTime.UtcNow.AddDays(7),

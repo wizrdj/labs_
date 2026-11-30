@@ -23,6 +23,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- Типы ASP.NET (авторизация, claims) нужны тестам обработчиков policies -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\SaFit.Domain\SaFit.Domain.csproj" />
     <ProjectReference Include="..\SaFit.Application\SaFit.Application.csproj" />

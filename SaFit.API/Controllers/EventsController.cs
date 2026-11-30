@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SaFit.API.Authorization;
 using Swashbuckle.AspNetCore.Annotations;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
@@ -6,8 +8,11 @@ using SaFit.Application.Interfaces;
 
 namespace SaFit.API.Controllers;
 
-/// <summary>Мероприятия пользователя: CRUD, пагинация, фильтр по диапазону дат.</summary>
+/// <summary>Мероприятия: CRUD, пагинация, фильтр по диапазону дат. Пользователь видит свои, Admin/Moderator — все.</summary>
+/// <response code="401">Нет токена</response>
+/// <response code="403">Чужое мероприятие</response>
 [ApiController]
+[Authorize]
 [Route("api/[controller]")] // => /api/events
 [Produces("application/json")]
 [Tags("Мероприятия")]
@@ -55,6 +60,7 @@ public class EventsController : ControllerBase
 
     /// <summary>Создать мероприятие.</summary>
     [HttpPost]
+    [Authorize(Policy = Policies.RequireMinimumAge)]   // custom requirement: мероприятия только 18+
     [SwaggerOperation(Summary = "Создать мероприятие")]
     [ProducesResponseType(typeof(EventResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

@@ -13,41 +13,29 @@ public class CreateWardrobeItemDtoValidatorTests
         var validator = new CreateWardrobeItemDtoValidator();
         var dto = new CreateWardrobeItemDto
         {
-            UserId = Guid.NewGuid(),
             PhotoUrl = "shirt.jpg",
             Color = "red",
             Category = Category.Top,
             Season = Season.Summer,
             Formality = Formality.Casual
-        };       
-        var result = validator.Validate(dto);
-        result.IsValid.Should().BeTrue();
+        };
+        validator.Validate(dto).IsValid.Should().BeTrue();
     }
-    
-    [Fact] 
+
+    [Fact]
     public void EmptyDto_IsInvalid()
     {
-        var validator = new CreateWardrobeItemDtoValidator();
-        var dto = new CreateWardrobeItemDto
-        {};       
-        var result = validator.Validate(dto);
-        result.IsValid.Should().BeFalse();
+        new CreateWardrobeItemDtoValidator().Validate(new CreateWardrobeItemDto()).IsValid.Should().BeFalse();
     }
-    [Fact] 
+
+    [Fact]
     public void InvalidEnum_IsInvalid()
     {
-        var validator = new CreateWardrobeItemDtoValidator();
         var dto = new CreateWardrobeItemDto
         {
-            UserId = Guid.NewGuid(),
-            PhotoUrl = "shirt.jpg",
-            Color = "red",
-            Category = (Category)99,
-            Season = Season.Summer,
-            Formality = Formality.Casual
-
-        };       
-        var result = validator.Validate(dto);
-        result.IsValid.Should().BeFalse();
+            PhotoUrl = "shirt.jpg", Color = "red",
+            Category = (Category)99, Season = Season.Summer, Formality = Formality.Casual
+        };
+        new CreateWardrobeItemDtoValidator().Validate(dto).IsValid.Should().BeFalse();
     }
 }

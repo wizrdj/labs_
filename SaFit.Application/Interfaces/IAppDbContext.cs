@@ -1,9 +1,10 @@
-using Microsoft.EntityFrameworkCore; // ради DbSet<>
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure; // DatabaseFacade — для явных транзакций
-using SaFit.Domain; // User, Event, Outfit, WardrobeItem объявлены здесь
+using SaFit.Domain;
 
 namespace SaFit.Application.Interfaces;
 
+// Контракт на контекст: сервисы просят ЭТО, а не конкретный AppDbContext из Infrastructure.
 public interface IAppDbContext
 {
     DbSet<User> Users { get; }
@@ -15,7 +16,15 @@ public interface IAppDbContext
     DbSet<UserRole> UserRoles { get; }
     DbSet<Follow> Follows { get; }
 
-    DatabaseFacade Database { get; } // доступ к BeginTransactionAsync и т.п.
+    // Лаба 4
+    DbSet<UserSession> UserSessions { get; }
+    DbSet<Permission> Permissions { get; }
+    DbSet<RolePermission> RolePermissions { get; }
+    DbSet<UserClaim> UserClaims { get; }
+    DbSet<SecurityAuditLog> SecurityAuditLogs { get; }
+
+
+    DatabaseFacade Database { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

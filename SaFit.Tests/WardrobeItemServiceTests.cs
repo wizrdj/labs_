@@ -1,7 +1,9 @@
 using AutoMapper;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
+using SaFit.Application.Common;
 using SaFit.Application.DTOs;
+using SaFit.Application.Interfaces;
 using SaFit.Application.Mapping;
 using SaFit.Application.Services;
 using SaFit.Application.Validators;
@@ -11,20 +13,20 @@ namespace SaFit.Tests;
 
 public class WardrobeItemServiceTests
 {
-    // seed-пользователь из SqliteTestDb — FK вещи требует существующего владельца
-    private static readonly Guid AdminId = new("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static readonly Guid AdminId = SqliteTestDb.AdminId;
+    private static readonly Guid DenId = SqliteTestDb.DenId;
 
     // AutoMapper 16: MapperConfiguration требует ILoggerFactory
     private static IMapper Mapper() =>
         new MapperConfiguration(cfg => cfg.AddMaps(typeof(WardrobeItemProfile).Assembly), new LoggerFactory())
             .CreateMapper();
 
-    private static WardrobeItemService Sut(SqliteTestDb db) =>
-        new(db.Context, Mapper(), new CreateWardrobeItemDtoValidator(), new UpdateWardrobeItemDtoValidator());
+    private static WardrobeItemService Sut(SqliteTestDb db, ICurrentUser? user = null) =>
+        new(db.Context, Mapper(), new CreateWardrobeItemDtoValidator(), new UpdateWardrobeItemDtoValidator(),
+            user ?? FakeCurrentUser.Admin());
 
     private static CreateWardrobeItemDto ValidCreateDto() => new()
     {
-        UserId = AdminId,
         PhotoUrl = "shirt.jpg",
         Color = "red",
         Category = Category.Top,
@@ -32,16 +34,16 @@ public class WardrobeItemServiceTests
         Formality = Formality.Casual
     };
 
-    private static WardrobeItem Item(string color, Category cat) =>
-        new(AdminId, $"{color}.jpg", color, cat, Season.Summer, Formality.Casual);
+    private static WardrobeItem Item(string color, Category cat, Guid? owner = null) =>
+        new(owner ?? AdminId, $"{color}.jpg", color, cat, Season.Summer, Formality.Casual);
 
     [Fact]
-    public async Task CreateAsync_valid_persists_and_returns_dto()
+    public async Task CreateAsync_sets_owner_from_current_user_not_from_dto()
     {
         using var db = new SqliteTestDb();
-        var result = await Sut(db).CreateAsync(ValidCreateDto());
+        var result = await Sut(db, FakeCurrentUser.Den()).CreateAsync(ValidCreateDto());
 
-        result.Color.Should().Be("red");
+        result.UserId.Should().Be(DenId);   // владелец — тот, кто в токене
         (await db.Context.WardrobeItems.FindAsync(result.Id)).Should().NotBeNull();
     }
 
@@ -63,6 +65,30 @@ public class WardrobeItemServiceTests
     }
 
     [Fact]
+    public async Task GetByIdAsync_foreign_item_is_forbidden_for_regular_user()
+    {
+        using var db = new SqliteTestDb();
+        var adminsItem = Item("red", Category.Top, AdminId);
+        db.Context.WardrobeItems.Add(adminsItem);
+        await db.Context.SaveChangesAsync();
+
+        var act = async () => await Sut(db, FakeCurrentUser.Den()).GetByIdAsync(adminsItem.Id);
+
+        await act.Should().ThrowAsync<ForbiddenAccessException>();
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_foreign_item_is_visible_to_admin()
+    {
+        using var db = new SqliteTestDb();
+        var densItem = Item("red", Category.Top, DenId);
+        db.Context.WardrobeItems.Add(densItem);
+        await db.Context.SaveChangesAsync();
+
+        (await Sut(db, FakeCurrentUser.Admin()).GetByIdAsync(densItem.Id)).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task UpdateAsync_missing_throws()
     {
         using var db = new SqliteTestDb();
@@ -77,13 +103,14 @@ public class WardrobeItemServiceTests
     }
 
     [Fact]
-    public async Task GetAllAsync_returns_all()
+    public async Task GetAllAsync_regular_user_sees_only_own_items()
     {
         using var db = new SqliteTestDb();
-        db.Context.WardrobeItems.AddRange(Item("red", Category.Top), Item("blue", Category.Top));
+        db.Context.WardrobeItems.AddRange(Item("red", Category.Top, DenId), Item("blue", Category.Top, AdminId));
         await db.Context.SaveChangesAsync();
 
-        (await Sut(db).GetAllAsync()).Should().HaveCount(2);
+        (await Sut(db, FakeCurrentUser.Den()).GetAllAsync()).Should().HaveCount(1);
+        (await Sut(db, FakeCurrentUser.Admin()).GetAllAsync()).Should().HaveCount(2);
     }
 
     [Fact]
@@ -119,9 +146,7 @@ public class WardrobeItemServiceTests
     {
         using var db = new SqliteTestDb();
         db.Context.WardrobeItems.AddRange(
-            Item("red", Category.Top),
-            Item("blue", Category.Bottom),
-            Item("green", Category.Top));
+            Item("red", Category.Top), Item("blue", Category.Bottom), Item("green", Category.Top));
         await db.Context.SaveChangesAsync();
 
         var page = await Sut(db).GetPagedAsync(new WardrobeItemQueryParameters { Category = Category.Top });
@@ -134,9 +159,7 @@ public class WardrobeItemServiceTests
     {
         using var db = new SqliteTestDb();
         db.Context.WardrobeItems.AddRange(
-            Item("red", Category.Top),
-            Item("green", Category.Top),
-            Item("blue", Category.Bottom));
+            Item("red", Category.Top), Item("green", Category.Top), Item("blue", Category.Bottom));
         await db.Context.SaveChangesAsync();
 
         var stats = await Sut(db).GetStatsByCategoryAsync();

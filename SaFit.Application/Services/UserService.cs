@@ -10,24 +10,32 @@ namespace SaFit.Application.Services;
 
 public class UserService : IUserService
 {
+    private readonly IAppDbContext _context;
     private readonly IMapper _mapper;
     private readonly IValidator<CreateUserDto> _createValidator;
     private readonly IValidator<UpdateUserDto> _updateValidator;
-    private readonly IAppDbContext _context;
+    private readonly IPasswordHasher _hasher;
+    private readonly ICurrentUser _currentUser;
+    private readonly IAuditService _audit;
 
     public UserService(
-        
+        IAppDbContext context,
         IMapper mapper,
         IValidator<CreateUserDto> createValidator,
         IValidator<UpdateUserDto> updateValidator,
-        IAppDbContext context)
+        IPasswordHasher hasher,
+        ICurrentUser currentUser,
+        IAuditService audit)
     {
+        _context = context;
         _mapper = mapper;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
-        _context = context;
+        _hasher = hasher;
+        _currentUser = currentUser;
+        _audit = audit;
     }
-    
+
     public async Task<IEnumerable<UserListDto>> GetAllAsync()
     {
         var items = await _context.Users.AsNoTracking().ToListAsync();
@@ -39,26 +47,30 @@ public class UserService : IUserService
         var q = _context.Users.AsNoTracking();
 
         if (query.Category.HasValue) q = q.Where(x => x.Category == query.Category.Value);
+        if (query.IsActive.HasValue) q = q.Where(x => x.IsActive == query.IsActive.Value);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var search = query.Search.ToLower();
-            q = q.Where(x => x.Username.ToLower().Contains(search) || x.Name.ToLower().Contains(search));
+            var s = query.Search.ToLower();
+            q = q.Where(x => x.Username.ToLower().Contains(s)
+                          || x.Email.ToLower().Contains(s)
+                          || x.FirstName.ToLower().Contains(s)
+                          || x.LastName.ToLower().Contains(s));
         }
 
         var desc = string.Equals(query.SortOrder, "desc", StringComparison.OrdinalIgnoreCase);
         q = query.SortBy?.ToLower() switch
         {
-            "name"     => desc ? q.OrderByDescending(x => x.Name) : q.OrderBy(x => x.Name),
-            _          => desc ? q.OrderByDescending(x => x.Username) : q.OrderBy(x => x.Username),
+            "firstname" => desc ? q.OrderByDescending(x => x.FirstName) : q.OrderBy(x => x.FirstName),
+            "lastname"  => desc ? q.OrderByDescending(x => x.LastName)  : q.OrderBy(x => x.LastName),
+            _           => desc ? q.OrderByDescending(x => x.Username)  : q.OrderBy(x => x.Username),
         };
 
         var totalCount = await q.CountAsync();
         var pageItems = await q.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync();
-        var dtos = _mapper.Map<IEnumerable<UserListDto>>(pageItems);
 
         return new PagedResult<UserListDto>
         {
-            Items = dtos,
+            Items = _mapper.Map<IEnumerable<UserListDto>>(pageItems),
             PageNumber = query.Page,
             PageSize = query.PageSize,
             TotalCount = totalCount
@@ -67,90 +79,118 @@ public class UserService : IUserService
 
     public async Task<UserResponseDto?> GetByIdAsync(Guid id)
     {
-        var item = await _context.Users
+        var user = await _context.Users
             .AsNoTracking()
-            .Where(x => x.Id == id)
-            .FirstOrDefaultAsync();
-        if (item == null) return null;
-        return _mapper.Map<UserResponseDto>(item);
+            .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(x => x.Id == id);
+        return user == null ? null : _mapper.Map<UserResponseDto>(user);
     }
 
+    // Создание пользователя администратором: сразу активный и с подтверждённым email.
     public async Task<UserResponseDto> CreateAsync(CreateUserDto dto)
     {
         await _createValidator.ValidateAndThrowAsync(dto);
-        var entity = _mapper.Map<User>(dto);
-        _context.Users.Add(entity);
-        await _context.SaveChangesAsync();
-        return _mapper.Map<UserResponseDto>(entity);
 
+        var salt = _hasher.GenerateSalt();
+        var user = new User(dto.Email.ToLower(), dto.Username, _hasher.Hash(dto.Password, salt), salt,
+            dto.FirstName, dto.LastName, dto.DateOfBirth, dto.PhoneNumber, dto.Category);
+        user.ConfirmEmailByAdmin();
+
+        _context.Users.Add(user);
+        _context.UserRoles.Add(new UserRole(user.Id, await GetRoleIdAsync(RoleNames.User), _currentUser.Id));
+        await _context.SaveChangesAsync();
+
+        await _audit.LogAsync(SecurityEventType.UserCreated, true, user.Id, user.Email, new { by = _currentUser.Id });
+        return (await GetByIdAsync(user.Id))!;
     }
 
     public async Task<UserResponseDto> UpdateAsync(Guid id, UpdateUserDto dto)
     {
         await _updateValidator.ValidateAndThrowAsync(dto);
-        var entity =  await _context.Users.FindAsync(id);
+
+        // Профиль правит владелец или админ — иначе 403.
+        if (!_currentUser.CanAccess(id)) throw new ForbiddenAccessException("Можно изменять только свой профиль.");
+
+        var entity = await _context.Users.FindAsync(id);
         if (entity == null) throw new KeyNotFoundException();
-        entity.UpdateDetails(dto.Name, dto.BirthDate, dto.Category);
+
+        entity.UpdateProfile(dto.FirstName, dto.LastName, dto.DateOfBirth, dto.PhoneNumber, dto.Category);
         await _context.SaveChangesAsync();
-        return _mapper.Map<UserResponseDto>(entity);
+
+        await _audit.LogAsync(SecurityEventType.UserUpdated, true, id, entity.Email);
+        return (await GetByIdAsync(id))!;
     }
 
+    // Soft delete: пользователь помечается удалённым, его сессии отзываются.
     public async Task DeleteAsync(Guid id)
     {
-        var entity =  await _context.Users.FindAsync(id);
+        var entity = await _context.Users.Include(u => u.Sessions).FirstOrDefaultAsync(u => u.Id == id);
         if (entity == null) throw new KeyNotFoundException();
-        _context.Users.Remove(entity);
+
+        entity.SoftDelete();
+        foreach (var s in entity.Sessions) s.Revoke();
         await _context.SaveChangesAsync();
+
+        await _audit.LogAsync(SecurityEventType.UserDeleted, true, id, entity.Email, new { by = _currentUser.Id });
     }
-    
+
+    public async Task SetBlockedAsync(Guid id, bool blocked)
+    {
+        var entity = await _context.Users.Include(u => u.Sessions).FirstOrDefaultAsync(u => u.Id == id);
+        if (entity == null) throw new KeyNotFoundException();
+
+        if (blocked)
+        {
+            entity.Block();
+            foreach (var s in entity.Sessions) s.Revoke();   // заблокированный выходит со всех устройств
+        }
+        else entity.Unblock();
+
+        await _context.SaveChangesAsync();
+        await _audit.LogAsync(blocked ? SecurityEventType.UserBlocked : SecurityEventType.UserUnblocked,
+            true, id, entity.Email, new { by = _currentUser.Id });
+    }
+
     public async Task<List<CategoryCountDto>> GetStatsByCategoryAsync()
     {
         return await _context.Users
             .AsNoTracking()
             .GroupBy(x => x.Category)
-            .Select(g => new CategoryCountDto
-            {
-                Category = g.Key,              // ключ группы
-                Count = g.Count()
-            })  
+            .Select(g => new CategoryCountDto { Category = g.Key, Count = g.Count() })
             .ToListAsync();
-    } 
-    
+    }
+
     public async Task<UserProfileDto?> GetProfileAsync(Guid id)
     {
         return await _context.Users
             .AsNoTracking()
             .Where(u => u.Id == id)
             .Select(u => new UserProfileDto
-        {
-            Id = u.Id,
-            Username = u.Username,
-            Name = u.Name,
-            WardrobeItemsCount = u.WardrobeItems.Count,
-            OutfitsCount = u.Outfits.Count,
-            FollowersCount = u.Followers.Count,
-            FollowingCount = u.Following.Count
-        })  
-        .FirstOrDefaultAsync();
+            {
+                Id = u.Id,
+                Username = u.Username,
+                FirstName = u.FirstName,
+                LastName = u.LastName,
+                WardrobeItemsCount = u.WardrobeItems.Count,
+                OutfitsCount = u.Outfits.Count,
+                FollowersCount = u.Followers.Count,
+                FollowingCount = u.Following.Count
+            })
+            .FirstOrDefaultAsync();
     }
 
-    // Проверка уникальности username: AnyAsync транслируется в SQL EXISTS — строки не грузятся.
+    // AnyAsync транслируется в SQL EXISTS — строки не грузятся.
     public async Task<bool> ExistsByUsernameAsync(string username)
     {
-        return await _context.Users
-            .AsNoTracking()
-            .AnyAsync(u => u.Username == username);
+        return await _context.Users.AsNoTracking().AnyAsync(u => u.Username == username);
     }
-    
-    // Загрузка юзера с его ролями через Include/ThenInclude (Users → UserRoles → Role).
-    // При НЕСКОЛЬКИХ коллекционных Include сюда добавляют .AsSplitQuery(), чтобы
-    // не раздувать один JOIN в декартово произведение; с одной коллекцией не нужен.
+
+    // Пользователь с ролями через Include/ThenInclude (Users → UserRoles → Role).
     public async Task<UserRolesDto?> GetWithRolesAsync(Guid id)
     {
         var user = await _context.Users
             .AsNoTracking()
-            .Include(u => u.UserRoles)
-                .ThenInclude(ur => ur.Role)
+            .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
             .FirstOrDefaultAsync(u => u.Id == id);
 
         if (user == null) return null;
@@ -163,39 +203,48 @@ public class UserService : IUserService
         };
     }
 
+    // Явная транзакция: два SaveChanges (удалить старые роли + вставить новые) с бизнес-проверкой между ними.
     public async Task SetRolesAsync(Guid userId, List<Guid> roleIds)
     {
+        var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null) throw new KeyNotFoundException("Пользователь не найден");
+
         await using var tx = await _context.Database.BeginTransactionAsync();
         try
         {
-            // 1. удалить текущие роли юзера
-            var current = await _context.UserRoles
-                .Where(x  => x.UserId == userId)
-                .ToListAsync();
+            var current = await _context.UserRoles.Where(x => x.UserId == userId).ToListAsync();
+            var removed = current.Select(c => c.RoleId).Except(roleIds).ToList();
+            var added = roleIds.Except(current.Select(c => c.RoleId)).ToList();
+
             _context.UserRoles.RemoveRange(current);
             await _context.SaveChangesAsync();            // первый SaveChanges
-  
-            // 2. бизнес-проверка: каждая переданная роль реально существует
+
             foreach (var roleId in roleIds)
             {
                 var exists = await _context.Roles.AnyAsync(r => r.Id == roleId);
                 if (!exists) throw new KeyNotFoundException($"Роль {roleId} не найдена");
             }
-  
-            // 3. добавить новые связки
+
             foreach (var roleId in roleIds)
-                _context.UserRoles.Add(new UserRole(userId, roleId));
+                _context.UserRoles.Add(new UserRole(userId, roleId, _currentUser.IsAuthenticated ? _currentUser.Id : null));
             await _context.SaveChangesAsync();            // второй SaveChanges
-  
-            // 4. всё ок — фиксируем оба шага
+
             await tx.CommitAsync();
+
+            foreach (var r in added)   await _audit.LogAsync(SecurityEventType.RoleAssigned, true, userId, user.Email, new { roleId = r, by = _currentUser.Id });
+            foreach (var r in removed) await _audit.LogAsync(SecurityEventType.RoleRevoked,  true, userId, user.Email, new { roleId = r, by = _currentUser.Id });
         }
         catch
         {
             await tx.RollbackAsync();   // любая ошибка — откат ОБОИХ SaveChanges
-            throw;                      // пробрасываем дальше (middleware вернёт ошибку клиенту)
+            throw;
         }
     }
+
+    private async Task<Guid> GetRoleIdAsync(string roleName)
+    {
+        var role = await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Name == roleName);
+        if (role == null) throw new InvalidOperationException($"Роль {roleName} отсутствует в seed.");
+        return role.Id;
+    }
 }
-
-

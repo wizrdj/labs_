@@ -1,7 +1,8 @@
-namespace SaFit.Infrastructure.Persistence.Configurations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SaFit.Domain;
+
+namespace SaFit.Infrastructure.Persistence.Configurations;
 
 public class UserRoleConfiguration : IEntityTypeConfiguration<UserRole>
 {
@@ -16,13 +17,13 @@ public class UserRoleConfiguration : IEntityTypeConfiguration<UserRole>
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne(ur => ur.User)
-            .WithMany(b => b.UserRoles)
-            .HasForeignKey(b => b.UserId)
+            .WithMany(u => u.UserRoles)
+            .HasForeignKey(ur => ur.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Seed: назначаем тестовому админу роль Admin (оба Id — те же фиксированные, что в User/Role seed).
-        builder.HasData(new UserRole(
-            new Guid("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
-            new Guid("11111111-1111-1111-1111-111111111111")));
+        var d = UserConfiguration.SeedDate;
+        builder.HasData(
+            new { UserId = UserConfiguration.AdminId,    RoleId = RoleConfiguration.AdminRoleId, AssignedAt = d, AssignedBy = (Guid?)null },
+            new { UserId = UserConfiguration.DemoUserId, RoleId = RoleConfiguration.UserRoleId,  AssignedAt = d, AssignedBy = (Guid?)null });
     }
 }

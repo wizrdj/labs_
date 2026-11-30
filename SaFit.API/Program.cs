@@ -1,44 +1,36 @@
-using SaFit.API.Extensions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
+using SaFit.API.Extensions;
 using SaFit.Application.Interfaces;
 using SaFit.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Инфраструктура ASP.NET
+// ---------- Инфраструктура ASP.NET ----------
 builder.Services.AddControllers();
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(options =>
-{
-    options.EnableAnnotations();
-    options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
-    {
-        Title = "SaFit API",
-        Version = "v1",
-        Description = "Бэкенд SaFit — цифровой гардероб. Лабораторная работа №3 (EF Core + PostgreSQL)."
-    });
+builder.Services.AddSwaggerWithJwt();
 
-    // Подтягиваем /// XML-комментарии контроллеров в Swagger
-    var xmlFile = $"{System.Reflection.Assembly.GetExecutingAssembly().GetName().Name}.xml";
-    var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
-    if (File.Exists(xmlPath))
-        options.IncludeXmlComments(xmlPath);
-});
+// CORS: конкретные origins из конфига, не AllowAnyOrigin.
+var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+builder.Services.AddCors(options => options.AddPolicy("Default", policy => policy
+    .WithOrigins(origins)
+    .WithMethods("GET", "POST", "PUT", "DELETE", "PATCH")
+    .WithHeaders("Authorization", "Content-Type")
+    .AllowCredentials()));
 
-builder.Services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
-
-
+// ---------- База ----------
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+builder.Services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
-// Наши слои — сгруппированы в extension-методы ради чистоты
+// ---------- Наши слои ----------
 builder.Services.AddApplicationServices();
 builder.Services.AddValidators();
+builder.Services.AddJwtAuthentication(builder.Configuration);
+builder.Services.AddAppAuthorization();
 
 var app = builder.Build();
 
-// Авто-применение миграций при старте — ТОЛЬКО в Development (требование Задания 2).
+// Авто-применение миграций при старте — ТОЛЬКО в Development.
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();
@@ -56,7 +48,15 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseCors("Default");
+
+// Порядок важен: сначала аутентификация (кто ты — из токена), потом авторизация (что тебе можно).
+app.UseAuthentication();
 app.UseAuthorization();
+
 app.MapControllers();
 
 app.Run();
+
+// Для WebApplicationFactory в интеграционных тестах.
+public partial class Program { }

@@ -3,7 +3,7 @@ using SaFit.Domain;
 namespace SaFit.Application.DTOs;
 
 // Полная карточка мероприятия для клиента. IsExpired — вычисляемое поле (маппится из метода сущности).
-public class EventResponseDto
+public class EventResponseDto : SaFit.Application.Common.IOwnedResource
 {
     public Guid Id { get; set; }
     public Guid UserId { get; set; }
