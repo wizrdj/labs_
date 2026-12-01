@@ -494,6 +494,12 @@ TestResults/
 # Учебные заметки к защите Лабы 3 — не в сдачу
 DEFENSE_LAB3.md
 
+# Учебные заметки к защите Лабы 4 — не в сдачу
+DEFENSE_LAB4.md
+
+# Учебные заметки к защите Лабы 5 — не в сдачу
+DEFENSE_LAB5.md
+
 # SQLite-файлы (Rider создаёт identifier.sqlite при открытии Database-тула)
 *.sqlite
 
