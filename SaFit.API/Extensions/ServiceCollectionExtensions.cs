@@ -20,7 +20,7 @@ namespace SaFit.API.Extensions;
 // Группируем регистрации в DI по смыслу, чтобы Program.cs был чистым.
 public static class ServiceCollectionExtensions
 {
-    private const string SwaggerDescription = "Бэкенд SaFit — цифровой гардероб. Лабораторная работа №4 (JWT, роли, policies, аудит).";
+    private const string SwaggerDescription = "Бэкенд SaFit — цифровой гардероб. Лабораторная работа №5 (файлы: загрузка, streaming, превью) поверх №4 (JWT, роли, аудит).";
 
     // Сервисы приложения + AutoMapper. Работа с данными — через IAppDbContext (EF Core).
     public static IServiceCollection AddApplicationServices(this IServiceCollection services)
@@ -120,6 +120,19 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    // Лаба 5: файлы. Хранилище — локальный диск за IFileStorage (подмена на S3 — одна строка здесь).
+    public static IServiceCollection AddFileServices(this IServiceCollection services, IConfiguration config)
+    {
+        services.Configure<FileStorageOptions>(config.GetSection(FileStorageOptions.SectionName));
+        services.AddSingleton<IFileStorage, SaFit.Infrastructure.Files.LocalFileStorage>();
+        services.AddSingleton<IImageProcessor, SaFit.Infrastructure.Files.ImageSharpProcessor>();
+        services.AddScoped<IFileService, FileService>();
+        services.AddScoped<IGalleryService, GalleryService>();
+
+        // multipart: до 110 MB на upload-multiple
+        services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 110L * 1024 * 1024);
+        return services;
+    }
 
     // Swagger с кнопкой Authorize: Bearer-схема + глобальное требование токена.
     public static IServiceCollection AddSwaggerWithJwt(this IServiceCollection services)

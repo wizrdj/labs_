@@ -24,6 +24,9 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<UserClaim> UserClaims => Set<UserClaim>();
     public DbSet<SecurityAuditLog> SecurityAuditLogs => Set<SecurityAuditLog>();
 
+    // Лаба 5
+    public DbSet<FileMetadata> Files => Set<FileMetadata>();
+    public DbSet<OutfitAttachment> OutfitAttachments => Set<OutfitAttachment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -496,3 +496,7 @@ DEFENSE_LAB3.md
 
 # SQLite-файлы (Rider создаёт identifier.sqlite при открытии Database-тула)
 *.sqlite
+
+# Лаба 5: загруженные файлы и временные chunk-и
+SaFit.API/storage/
+SaFit.API/wwwroot/uploads/

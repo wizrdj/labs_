@@ -12,6 +12,10 @@ public class WardrobeItemResponseDto : SaFit.Application.Common.IOwnedResource
     public Category Category { get; set; }
     public Season Season { get; set; }
     public Formality Formality { get; set; }
+    // Лаба 5: загруженное фото — URL превью и оригинала (null, если фото не загружено)
+    public Guid? PhotoFileId { get; set; }
+    public string? PhotoThumbnailUrl => PhotoFileId.HasValue ? $"/api/files/{PhotoFileId}/thumbnail?size=small" : null;
+    public string? PhotoFileUrl => PhotoFileId.HasValue ? $"/api/files/{PhotoFileId}" : null;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

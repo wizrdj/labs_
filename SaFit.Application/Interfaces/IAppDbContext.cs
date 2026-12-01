@@ -23,6 +23,9 @@ public interface IAppDbContext
     DbSet<UserClaim> UserClaims { get; }
     DbSet<SecurityAuditLog> SecurityAuditLogs { get; }
 
+    // Лаба 5
+    DbSet<FileMetadata> Files { get; }
+    DbSet<OutfitAttachment> OutfitAttachments { get; }
 
     DatabaseFacade Database { get; }
 

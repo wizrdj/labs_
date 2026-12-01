@@ -32,6 +32,15 @@ public class WardrobeItem : BaseEntity
     // Строки M2M, где эта вещь участвует в образах.
     public ICollection<OutfitItem> OutfitItems { get; private set; } = new List<OutfitItem>();
 
+    // Лаба 5: фото вещи — ссылка на загруженный файл (PhotoUrl остаётся для внешних ссылок).
+    public Guid? PhotoFileId { get; private set; }
+    public FileMetadata? PhotoFile { get; private set; }
+
+    public void SetPhoto(Guid? fileId)
+    {
+        PhotoFileId = fileId;
+        UpdatedAt = DateTime.UtcNow;
+    }
 
     public WardrobeItem(Guid userId, string photoUrl, string color, Category category, Season season, Formality formality)
     {

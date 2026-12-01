@@ -10,4 +10,6 @@ public class WardrobeItemListDto
     public string PhotoUrl { get; set; } = string.Empty;
     public string Color { get; set; } = string.Empty;
     public Category Category { get; set; }
+    public Guid? PhotoFileId { get; set; }
+    public string? ThumbnailUrl => PhotoFileId.HasValue ? $"/api/files/{PhotoFileId}/thumbnail?size=small" : null;
 }

@@ -27,6 +27,7 @@ builder.Services.AddApplicationServices();
 builder.Services.AddValidators();
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddAppAuthorization();
+builder.Services.AddFileServices(builder.Configuration);
 
 var app = builder.Build();
 

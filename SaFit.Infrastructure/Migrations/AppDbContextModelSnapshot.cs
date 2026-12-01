@@ -60,6 +60,79 @@ namespace SaFit.Infrastructure.Migrations
                     b.ToTable("Events");
                 });
 
+            modelBuilder.Entity("SaFit.Domain.FileMetadata", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DownloadCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("Height")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsPublic")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UploadedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("Width")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Hash");
+
+                    b.HasIndex("UploadedBy", "UploadedAt");
+
+                    b.ToTable("Files", (string)null);
+                });
+
             modelBuilder.Entity("SaFit.Domain.Follow", b =>
                 {
                     b.Property<Guid>("FollowerId")
@@ -105,6 +178,27 @@ namespace SaFit.Infrastructure.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("Outfits");
+                });
+
+            modelBuilder.Entity("SaFit.Domain.OutfitAttachment", b =>
+                {
+                    b.Property<Guid>("OutfitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AttachedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.HasKey("OutfitId", "FileId");
+
+                    b.HasIndex("FileId");
+
+                    b.ToTable("OutfitAttachments");
                 });
 
             modelBuilder.Entity("SaFit.Domain.OutfitItem", b =>
@@ -689,6 +783,9 @@ namespace SaFit.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("PhotoFileId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("PhotoUrl")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -706,6 +803,8 @@ namespace SaFit.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("PhotoFileId");
+
                     b.HasIndex("UserId", "Category");
 
                     b.ToTable("WardrobeItems");
@@ -720,6 +819,17 @@ namespace SaFit.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SaFit.Domain.FileMetadata", b =>
+                {
+                    b.HasOne("SaFit.Domain.User", "Uploader")
+                        .WithMany()
+                        .HasForeignKey("UploadedBy")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Uploader");
                 });
 
             modelBuilder.Entity("SaFit.Domain.Follow", b =>
@@ -757,6 +867,25 @@ namespace SaFit.Infrastructure.Migrations
                     b.Navigation("Event");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SaFit.Domain.OutfitAttachment", b =>
+                {
+                    b.HasOne("SaFit.Domain.FileMetadata", "File")
+                        .WithMany("OutfitAttachments")
+                        .HasForeignKey("FileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SaFit.Domain.Outfit", "Outfit")
+                        .WithMany("Attachments")
+                        .HasForeignKey("OutfitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("File");
+
+                    b.Navigation("Outfit");
                 });
 
             modelBuilder.Entity("SaFit.Domain.OutfitItem", b =>
@@ -840,11 +969,18 @@ namespace SaFit.Infrastructure.Migrations
 
             modelBuilder.Entity("SaFit.Domain.WardrobeItem", b =>
                 {
+                    b.HasOne("SaFit.Domain.FileMetadata", "PhotoFile")
+                        .WithMany()
+                        .HasForeignKey("PhotoFileId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("SaFit.Domain.User", "User")
                         .WithMany("WardrobeItems")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("PhotoFile");
 
                     b.Navigation("User");
                 });
@@ -854,8 +990,15 @@ namespace SaFit.Infrastructure.Migrations
                     b.Navigation("Outfits");
                 });
 
+            modelBuilder.Entity("SaFit.Domain.FileMetadata", b =>
+                {
+                    b.Navigation("OutfitAttachments");
+                });
+
             modelBuilder.Entity("SaFit.Domain.Outfit", b =>
                 {
+                    b.Navigation("Attachments");
+
                     b.Navigation("Items");
                 });
 

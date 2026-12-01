@@ -12,6 +12,8 @@ public class Outfit : BaseEntity
     // Реальная M2M-связь на вещи через промежуточную таблицу (с полем Position).
     public ICollection<OutfitItem> Items { get; private set; } = new List<OutfitItem>();
 
+    // Лаба 5: фото и коллажи образа.
+    public ICollection<OutfitAttachment> Attachments { get; private set; } = new List<OutfitAttachment>();
 
     public Outfit(Guid userId, Guid? eventId, string caption)
     {

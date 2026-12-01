@@ -42,6 +42,10 @@ public class ExceptionHandlingMiddleware
             await WriteAsync(context, StatusCodes.Status404NotFound,
                 new { error = string.IsNullOrEmpty(ex.Message) ? "Не найдено." : ex.Message });
         }
+        catch (FileNotFoundException) // запись в базе есть, а файла на диске нет -> 404
+        {
+            await WriteAsync(context, StatusCodes.Status404NotFound, new { error = "Файл отсутствует в хранилище." });
+        }
         catch (DbUpdateException) // нарушение уникального индекса/FK (напр. гонка по username) -> 409 Conflict
         {
             await WriteAsync(context, StatusCodes.Status409Conflict,
