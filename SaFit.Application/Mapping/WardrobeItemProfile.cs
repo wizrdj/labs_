@@ -10,7 +10,11 @@ public class WardrobeItemProfile : Profile
 {
     public WardrobeItemProfile()
     {
-        CreateMap<WardrobeItem, WardrobeItemResponseDto>();
+        CreateMap<WardrobeItem, WardrobeItemResponseDto>()
+            // PhotoFileSize/Type — из навигации PhotoFile, когда она загружена (Include); иначе null.
+            .ForMember(d => d.PhotoFileSize, o => o.MapFrom(s => s.PhotoFile != null ? (long?)s.PhotoFile.Size : null))
+            .ForMember(d => d.PhotoFileType, o => o.MapFrom(s =>
+                s.PhotoFile != null ? (s.PhotoFile.ContentType.StartsWith("image/") ? "image" : "document") : null));
         CreateMap<WardrobeItem, WardrobeItemListDto>();
     }
 }

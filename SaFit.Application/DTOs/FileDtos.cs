@@ -44,6 +44,8 @@ public class OutfitImageDto
     public string? ThumbnailUrl { get; set; }
     public int? Width { get; set; }
     public int? Height { get; set; }
+    public long FileSize { get; set; }                        // для показа размера на фронте
+    public string FileType { get; set; } = string.Empty;      // "image" | "document" — для иконки
 }
 
 public class SetPhotoDto

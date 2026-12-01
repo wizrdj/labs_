@@ -16,6 +16,8 @@ public class WardrobeItemResponseDto : SaFit.Application.Common.IOwnedResource
     public Guid? PhotoFileId { get; set; }
     public string? PhotoThumbnailUrl => PhotoFileId.HasValue ? $"/api/files/{PhotoFileId}/thumbnail?size=small" : null;
     public string? PhotoFileUrl => PhotoFileId.HasValue ? $"/api/files/{PhotoFileId}" : null;
+    public long? PhotoFileSize { get; set; }          // размер фото в байтах (если файл загружен)
+    public string? PhotoFileType { get; set; }        // "image" | "document"
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

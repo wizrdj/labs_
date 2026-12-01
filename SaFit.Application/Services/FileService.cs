@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
@@ -21,30 +22,36 @@ public class FileService : IFileService
     };
 
     private const string ChunksDir = "_chunks";
+    private const string ChunkTotalMarker = "total.meta";   // хранит totalChunks между вызовами (для прогресса)
 
     private readonly IAppDbContext _db;
     private readonly IFileStorage _storage;
     private readonly IImageProcessor _images;
     private readonly ICurrentUser _currentUser;
     private readonly FileStorageOptions _options;
+    private readonly ILogger<FileService> _logger;
 
     public FileService(IAppDbContext db, IFileStorage storage, IImageProcessor images,
-        ICurrentUser currentUser, IOptions<FileStorageOptions> options)
+        ICurrentUser currentUser, IOptions<FileStorageOptions> options, ILogger<FileService> logger)
     {
         _db = db;
         _storage = storage;
         _images = images;
         _currentUser = currentUser;
         _options = options.Value;
+        _logger = logger;
     }
 
     // ---------- Загрузка ----------
 
     public async Task<FileMetadataDto> UploadAsync(FileUploadRequest file, bool isPublic, DateTime? expiresAt, CancellationToken ct = default)
     {
-        var entity = await ValidateAndStoreAsync(file, isPublic, expiresAt, ct);
-        _db.Files.Add(entity);
-        await _db.SaveChangesAsync(ct);
+        var (entity, isNew) = await ValidateAndStoreAsync(file, isPublic, expiresAt, ct);
+        if (isNew)
+        {
+            _db.Files.Add(entity);
+            await _db.SaveChangesAsync(ct);
+        }
         return ToDto(entity);
     }
 
@@ -71,13 +78,14 @@ public class FileService : IFileService
 
         // 2. Сохранить всё в одной транзакции.
         var saved = new List<FileMetadata>();
+        var newlyStored = new List<FileMetadata>();   // только реально записанные на диск сейчас — их и чистить при откате
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
             foreach (var f in files)
             {
-                var entity = await ValidateAndStoreAsync(f, isPublic, null, ct);
-                _db.Files.Add(entity);
+                var (entity, isNew) = await ValidateAndStoreAsync(f, isPublic, null, ct);
+                if (isNew) { _db.Files.Add(entity); newlyStored.Add(entity); }   // дубликат по хешу — переиспользуем запись, диск не трогаем
                 saved.Add(entity);
             }
             await _db.SaveChangesAsync(ct);
@@ -86,7 +94,7 @@ public class FileService : IFileService
         catch
         {
             await tx.RollbackAsync(ct);
-            foreach (var e in saved) await DeletePhysicalAsync(e, ct);   // база откатилась — чистим диск
+            foreach (var e in newlyStored) await DeletePhysicalAsync(e, ct);   // база откатилась — чистим только то, что записали сейчас
             throw;
         }
 
@@ -149,6 +157,8 @@ public class FileService : IFileService
         {
             file.IncrementDownloads();
             await _db.SaveChangesAsync(ct);
+            _logger.LogInformation("Файл {FileId} ({Name}) скачан пользователем {UserId}",
+                file.Id, file.OriginalFileName, _currentUser.Id);
         }
         return new FileDownload(file, stream);
     }
@@ -202,6 +212,11 @@ public class FileService : IFileService
         var dir = $"{ChunksDir}/{_currentUser.Id}/{uploadId}";
         await _storage.SaveAsync($"{dir}/{chunkIndex:D6}.part", chunk.Content, ct);
 
+        // Запоминаем общее число частей, чтобы /progress мог посчитать процент между вызовами.
+        if (!await _storage.ExistsAsync($"{dir}/{ChunkTotalMarker}", ct))
+            await _storage.SaveAsync($"{dir}/{ChunkTotalMarker}",
+                new MemoryStream(System.Text.Encoding.UTF8.GetBytes(totalChunks.ToString())), ct);
+
         var received = (await _storage.ListAsync(dir, ct)).Count(n => n.EndsWith(".part"));
         if (received < totalChunks)
             return new ChunkUploadResultDto { UploadId = uploadId, ReceivedChunks = received, TotalChunks = totalChunks, Completed = false };
@@ -233,13 +248,30 @@ public class FileService : IFileService
         if (!IsSafeUploadId(uploadId)) throw new FluentValidation.ValidationException("Некорректный uploadId.");
         var dir = $"{ChunksDir}/{_currentUser.Id}/{uploadId}";
         var received = (await _storage.ListAsync(dir, ct)).Count(n => n.EndsWith(".part"));
-        return new ChunkUploadResultDto { UploadId = uploadId, ReceivedChunks = received, TotalChunks = 0, Completed = false };
+
+        // Общее число частей — из маркера, записанного при первой части (0, если загрузка неизвестна/завершена и папка убрана).
+        var total = 0;
+        if (await _storage.ExistsAsync($"{dir}/{ChunkTotalMarker}", ct))
+        {
+            await using var marker = await _storage.OpenReadAsync($"{dir}/{ChunkTotalMarker}", ct);
+            using var reader = new StreamReader(marker);
+            int.TryParse(await reader.ReadToEndAsync(ct), out total);
+        }
+
+        return new ChunkUploadResultDto
+        {
+            UploadId = uploadId,
+            ReceivedChunks = received,
+            TotalChunks = total,
+            Completed = total > 0 && received >= total
+        };
     }
 
     // ---------- Внутреннее ----------
 
     // Валидация + запись на диск + метаданные (без SaveChanges — вызывающий решает, когда коммитить).
-    private async Task<FileMetadata> ValidateAndStoreAsync(FileUploadRequest file, bool isPublic, DateTime? expiresAt, CancellationToken ct)
+    // Возвращает (entity, isNew): isNew=false — найден дубликат по хешу, вернули существующую запись, на диск не писали.
+    private async Task<(FileMetadata Entity, bool IsNew)> ValidateAndStoreAsync(FileUploadRequest file, bool isPublic, DateTime? expiresAt, CancellationToken ct)
     {
         var header = await ReadHeaderAsync(file.Content, ct);
         var errors = FileValidator.Validate(file.FileName, file.ContentType, file.Length, header, _options);
@@ -269,6 +301,20 @@ public class FileService : IFileService
         toSave.Position = 0;
         var size = toSave.Length;
 
+        // Дедупликация: если у ЭТОГО пользователя уже есть файл с таким же содержимым (хешем) —
+        // возвращаем его, не пишем копию на диск и не создаём новую запись. Экономия места.
+        // Scope — на пользователя: вернуть чужую запись нельзя (у неё другой UploadedBy → 403 при скачивании),
+        // поэтому дедуп в рамках владельца. query filter уже отсекает soft-deleted.
+        var duplicate = await _db.Files
+            .FirstOrDefaultAsync(f => f.UploadedBy == _currentUser.Id && f.Hash == hash, ct);
+        if (duplicate != null)
+        {
+            if (!ReferenceEquals(toSave, file.Content)) await toSave.DisposeAsync();
+            _logger.LogInformation("Дубликат файла по хешу — переиспользована запись {FileId} для пользователя {UserId}",
+                duplicate.Id, _currentUser.Id);
+            return (duplicate, false);
+        }
+
         await _storage.SaveAsync(relativePath, toSave, ct);
         if (!ReferenceEquals(toSave, file.Content)) await toSave.DisposeAsync();
 
@@ -287,7 +333,7 @@ public class FileService : IFileService
             }
         }
 
-        return entity;
+        return (entity, true);
     }
 
     private async Task DeletePhysicalAsync(FileMetadata file, CancellationToken ct)

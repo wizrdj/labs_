@@ -1,6 +1,7 @@
 using AutoMapper;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using SaFit.API.Files;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
@@ -157,7 +158,8 @@ public class FileServiceTests : IDisposable
 
     private FileService Sut(SqliteTestDb db, ICurrentUser user, int maxMb = 5) =>
         new(db.Context, new LocalFileStorage(_root), new ImageSharpProcessor(), user,
-            Microsoft.Extensions.Options.Options.Create(new FileStorageOptions { MaxFileSizeMb = maxMb, MaxFilesPerBatch = 3 }));
+            Microsoft.Extensions.Options.Options.Create(new FileStorageOptions { MaxFileSizeMb = maxMb, MaxFilesPerBatch = 3 }),
+            NullLogger<FileService>.Instance);
 
     private string Abs(string rel) => Path.Combine(_root, rel);
 
@@ -233,8 +235,9 @@ public class FileServiceTests : IDisposable
     public async Task Private_file_is_visible_to_owner_and_admin_only_public_to_all()
     {
         using var db = new SqliteTestDb();
+        // Разный контент — иначе сработает дедупликация по хешу и это будет один файл.
         var priv = await Sut(db, FakeCurrentUser.Admin()).UploadAsync(TestFiles.Request(TestFiles.Pdf(), "secret.pdf", "application/pdf"), false, null);
-        var pub = await Sut(db, FakeCurrentUser.Admin()).UploadAsync(TestFiles.Request(TestFiles.Pdf(), "open.pdf", "application/pdf"), true, null);
+        var pub = await Sut(db, FakeCurrentUser.Admin()).UploadAsync(TestFiles.Request(TestFiles.Png(), "open.png", "image/png"), true, null);
 
         var den = Sut(db, FakeCurrentUser.Den());
         var act = async () => await den.GetInfoAsync(priv.Id);
@@ -318,6 +321,50 @@ public class FileServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Same_content_uploaded_twice_is_deduplicated_for_one_user()
+    {
+        using var db = new SqliteTestDb();
+        var svc = Sut(db, FakeCurrentUser.Den());
+        var bytes = TestFiles.Png(150, 100);
+
+        var first = await svc.UploadAsync(TestFiles.Request(bytes, "a.png", "image/png"), false, null);
+        var second = await svc.UploadAsync(TestFiles.Request(bytes, "b.png", "image/png"), false, null);
+
+        second.Id.Should().Be(first.Id);                 // вернулась та же запись
+        db.Context.Files.Count().Should().Be(1);         // копия на диск/в БД не создана
+    }
+
+    [Fact]
+    public async Task Same_content_from_different_users_is_not_deduplicated()
+    {
+        using var db = new SqliteTestDb();
+        var bytes = TestFiles.Png(150, 100);
+
+        var den = await Sut(db, FakeCurrentUser.Den()).UploadAsync(TestFiles.Request(bytes, "a.png", "image/png"), false, null);
+        var admin = await Sut(db, FakeCurrentUser.Admin()).UploadAsync(TestFiles.Request(bytes, "a.png", "image/png"), false, null);
+
+        admin.Id.Should().NotBe(den.Id);                 // у каждого пользователя своя запись (иначе 403 при скачивании)
+        db.Context.Files.Count().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Chunk_progress_reports_total_and_percent()
+    {
+        using var db = new SqliteTestDb();
+        var svc = Sut(db, FakeCurrentUser.Den());
+        var png = TestFiles.Png(120, 80);
+        var third = png.Length / 3;
+
+        await svc.UploadChunkAsync(TestFiles.Request(png[..third], "blob", "application/octet-stream"), "up-9", 0, 3, "big.png");
+
+        var progress = await svc.GetChunkProgressAsync("up-9");
+        progress.TotalChunks.Should().Be(3);
+        progress.ReceivedChunks.Should().Be(1);
+        progress.Progress.Should().BeApproximately(33.3, 0.1);
+        progress.Completed.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Thumbnail_is_generated_on_the_fly_if_missing()
     {
         using var db = new SqliteTestDb();
@@ -350,7 +397,7 @@ public class GalleryServiceTests : IDisposable
     private (GalleryService Gallery, FileService Files) Sut(SqliteTestDb db, ICurrentUser user)
     {
         var options = Microsoft.Extensions.Options.Options.Create(new FileStorageOptions());
-        var files = new FileService(db.Context, new LocalFileStorage(_root), new ImageSharpProcessor(), user, options);
+        var files = new FileService(db.Context, new LocalFileStorage(_root), new ImageSharpProcessor(), user, options, NullLogger<FileService>.Instance);
         return (new GalleryService(db.Context, user, files, Mapper(), options), files);
     }
 
@@ -363,8 +410,9 @@ public class GalleryServiceTests : IDisposable
         db.Context.Outfits.Add(outfit);
         await db.Context.SaveChangesAsync();
 
-        var a = await files.UploadAsync(TestFiles.Request(TestFiles.Png(), "a.png", "image/png"), false, null);
-        var b = await files.UploadAsync(TestFiles.Request(TestFiles.Png(), "b.png", "image/png"), false, null);
+        // Разные размеры → разный контент → два разных файла (иначе дедуп по хешу вернёт один).
+        var a = await files.UploadAsync(TestFiles.Request(TestFiles.Png(300, 200), "a.png", "image/png"), false, null);
+        var b = await files.UploadAsync(TestFiles.Request(TestFiles.Png(120, 80), "b.png", "image/png"), false, null);
 
         await gallery.AttachToOutfitAsync(outfit.Id, new AttachImageDto { FileId = b.Id, Order = 2 });
         await gallery.AttachToOutfitAsync(outfit.Id, new AttachImageDto { FileId = a.Id, Order = 1 });

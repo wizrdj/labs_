@@ -87,7 +87,10 @@ public class WardrobeItemService : IWardrobeItemService
 
     public async Task<WardrobeItemResponseDto?> GetByIdAsync(Guid id)
     {
-        var item = await _context.WardrobeItems.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        // Include(PhotoFile) — чтобы в DTO попали размер/тип загруженного фото (PhotoFileSize/Type).
+        var item = await _context.WardrobeItems.AsNoTracking()
+            .Include(x => x.PhotoFile)
+            .FirstOrDefaultAsync(x => x.Id == id);
         if (item == null) return null;
         if (!_currentUser.CanAccess(item.UserId)) throw new ForbiddenAccessException("Чужая вещь недоступна.");
         return _mapper.Map<WardrobeItemResponseDto>(item);

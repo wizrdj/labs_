@@ -60,6 +60,43 @@ public class OutfitServiceTests
         db.Context.Outfits.Count().Should().Be(0);
     }
 
+    private static FileMetadata ImageFile(Guid owner, long size = 123) =>
+        new("g.png", "g.png", "image/png", size, owner, $"2026/12/01/{Guid.NewGuid()}.png", new string('A', 64), false, null);
+
+    [Fact]
+    public async Task CreateAsync_attaches_own_images_and_returns_them_in_response()
+    {
+        using var db = new SqliteTestDb();
+        var file = ImageFile(DenId, size: 555);
+        db.Context.Files.Add(file);
+        await db.Context.SaveChangesAsync();
+
+        var dto = new CreateOutfitDto { Caption = "с фото", ImageIds = new List<Guid> { file.Id } };
+        var created = await Sut(db).CreateAsync(dto);
+
+        created.Images.Should().HaveCount(1);
+        created.Images[0].FileId.Should().Be(file.Id);
+        created.Images[0].FileSize.Should().Be(555);
+        created.Images[0].FileType.Should().Be("image");
+        db.Context.OutfitAttachments.Count().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CreateAsync_with_foreign_image_is_forbidden()
+    {
+        using var db = new SqliteTestDb();
+        var adminFile = ImageFile(AdminId);
+        db.Context.Files.Add(adminFile);
+        await db.Context.SaveChangesAsync();
+
+        var dto = new CreateOutfitDto { Caption = "чужое фото", ImageIds = new List<Guid> { adminFile.Id } };
+        var act = async () => await Sut(db, FakeCurrentUser.Den()).CreateAsync(dto);
+
+        await act.Should().ThrowAsync<ForbiddenAccessException>();
+        db.Context.Outfits.Count().Should().Be(0);
+        db.Context.OutfitAttachments.Count().Should().Be(0);
+    }
+
     [Fact]
     public async Task GetByIdAsync_missing_returns_null()
     {

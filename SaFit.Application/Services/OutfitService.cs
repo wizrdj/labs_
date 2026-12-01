@@ -82,7 +82,26 @@ public class OutfitService : IOutfitService
             .AsNoTracking()
             .Include(o => o.Items).ThenInclude(i => i.WardrobeItem)
             .FirstOrDefaultAsync(o => o.Id == id);
-        return outfit == null ? null : ToResponse(outfit);
+        if (outfit == null) return null;
+
+        var dto = ToResponse(outfit);
+        // Прикреплённые изображения образа (галерея) — с превью, размером и типом для фронта.
+        dto.Images = await _context.OutfitAttachments.AsNoTracking()
+            .Where(a => a.OutfitId == id)
+            .OrderBy(a => a.Order)
+            .Select(a => new OutfitImageDto
+            {
+                FileId = a.FileId,
+                Order = a.Order,
+                Width = a.File!.Width,
+                Height = a.File.Height,
+                FileSize = a.File.Size,
+                FileType = a.File.ContentType.StartsWith("image/") ? "image" : "document",
+                Url = $"/api/files/{a.FileId}",
+                ThumbnailUrl = $"/api/files/{a.FileId}/thumbnail?size=medium"
+            })
+            .ToListAsync();
+        return dto;
     }
 
     public async Task<OutfitResponseDto> CreateAsync(CreateOutfitDto dto)
@@ -99,6 +118,21 @@ public class OutfitService : IOutfitService
         _context.Outfits.Add(entity);
         for (int i = 0; i < dto.WardrobeItemIds.Count; i++)
             _context.OutfitItems.Add(new OutfitItem(entity.Id, dto.WardrobeItemIds[i], i));
+
+        // Прикрепить сразу переданные изображения — только свои и только картинки (как в галерее).
+        if (dto.ImageIds.Count > 0)
+        {
+            var imageFiles = await _context.Files.Where(f => dto.ImageIds.Contains(f.Id)).ToListAsync();
+            if (imageFiles.Count != dto.ImageIds.Distinct().Count())
+                throw new KeyNotFoundException("Некоторые изображения не найдены.");
+            if (imageFiles.Any(f => f.UploadedBy != _currentUser.Id))
+                throw new ForbiddenAccessException("Прикреплять можно только свои изображения.");
+            if (imageFiles.Any(f => !f.IsImage))
+                throw new ValidationException("Прикреплять к образу можно только изображения.");
+            for (int i = 0; i < dto.ImageIds.Count; i++)
+                _context.OutfitAttachments.Add(new OutfitAttachment(entity.Id, dto.ImageIds[i], i));
+        }
+
         await _context.SaveChangesAsync();
         return (await GetByIdAsync(entity.Id))!;
     }

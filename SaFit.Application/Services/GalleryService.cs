@@ -33,7 +33,7 @@ public class GalleryService : IGalleryService
         var rows = await _db.OutfitAttachments.AsNoTracking()
             .Where(a => a.OutfitId == outfitId)
             .OrderBy(a => a.Order)
-            .Select(a => new { a.FileId, a.Order, a.File!.Width, a.File.Height, a.File.ContentType })
+            .Select(a => new { a.FileId, a.Order, a.File!.Width, a.File.Height, a.File.Size, a.File.ContentType })
             .ToListAsync(ct);
 
         return rows.Select(r => new OutfitImageDto
@@ -42,6 +42,8 @@ public class GalleryService : IGalleryService
             Order = r.Order,
             Width = r.Width,
             Height = r.Height,
+            FileSize = r.Size,
+            FileType = r.ContentType.StartsWith("image/") ? "image" : "document",
             Url = $"{_options.PublicBaseUrl}/{r.FileId}",
             ThumbnailUrl = $"{_options.PublicBaseUrl}/{r.FileId}/thumbnail?size=medium"
         }).ToList();
@@ -71,6 +73,8 @@ public class GalleryService : IGalleryService
             Order = dto.Order,
             Width = file.Width,
             Height = file.Height,
+            FileSize = file.Size,
+            FileType = file.IsImage ? "image" : "document",
             Url = $"{_options.PublicBaseUrl}/{file.Id}",
             ThumbnailUrl = $"{_options.PublicBaseUrl}/{file.Id}/thumbnail?size=medium"
         };
@@ -99,16 +103,21 @@ public class GalleryService : IGalleryService
                    ?? throw new KeyNotFoundException("Вещь не найдена.");
         if (!_currentUser.CanAccess(item.UserId)) throw new ForbiddenAccessException("Фото можно менять только у своей вещи.");
 
+        FileMetadata? file = null;
         if (fileId.HasValue)
         {
-            var file = await _db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fileId.Value, ct)
-                       ?? throw new KeyNotFoundException("Файл не найден.");
+            file = await _db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fileId.Value, ct)
+                   ?? throw new KeyNotFoundException("Файл не найден.");
             if (file.UploadedBy != item.UserId) throw new ForbiddenAccessException("Фото вещи — только из своих файлов.");
             if (!file.IsImage) throw new FluentValidation.ValidationException("Фото вещи должно быть изображением.");
         }
 
         item.SetPhoto(fileId);
         await _db.SaveChangesAsync(ct);
-        return _mapper.Map<WardrobeItemResponseDto>(item);
+
+        var dto = _mapper.Map<WardrobeItemResponseDto>(item);
+        // Навигация PhotoFile у tracked-сущности не загружена — размер/тип берём из уже прочитанного файла.
+        if (file != null) { dto.PhotoFileSize = file.Size; dto.PhotoFileType = file.IsImage ? "image" : "document"; }
+        return dto;
     }
 }
