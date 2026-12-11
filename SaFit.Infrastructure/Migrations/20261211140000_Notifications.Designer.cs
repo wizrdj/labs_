@@ -9,6 +9,6 @@ namespace SaFit.Infrastructure.Migrations;
 
 [DbContext(typeof(AppDbContext))]
 [Migration("20261211140000_Notifications")]
-partial class Notifications
+public partial class Notifications
 {
 }
