@@ -99,7 +99,7 @@ public class AuthService : IAuthService
         var user = await _db.Users
             .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
             .Include(u => u.Claims)
-            .FirstOrDefaultAsync(u => u.Email == loginLower || u.Username == login);
+            .FirstOrDefaultAsync(u => u.Email.ToLower() == loginLower || u.Username == login);
 
         // Одинаковый ответ на «нет пользователя» и «неверный пароль» — не раскрываем, что существует.
         if (user == null || !_hasher.Verify(dto.Password, user.PasswordHash))
@@ -190,7 +190,7 @@ public class AuthService : IAuthService
     {
         await _forgotValidator.ValidateAndThrowAsync(dto);
 
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == dto.Email.ToLower());
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == dto.Email.Trim().ToLower());
         // Ответ одинаковый в любом случае — не раскрываем, есть ли такой email.
         if (user == null)
         {
