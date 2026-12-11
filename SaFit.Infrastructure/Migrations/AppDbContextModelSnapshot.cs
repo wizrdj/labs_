@@ -148,6 +148,25 @@ namespace SaFit.Infrastructure.Migrations
                     b.ToTable("Follows");
                 });
 
+            modelBuilder.Entity("SaFit.Domain.Notification", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<DateTime>("CreatedAt").HasColumnType("timestamp with time zone");
+                    b.Property<bool>("IsRead").HasColumnType("boolean");
+                    b.Property<string>("Link").HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<string>("Message").IsRequired().HasMaxLength(2000).HasColumnType("character varying(2000)");
+                    b.Property<string>("Priority").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<DateTime?>("ReadAt").HasColumnType("timestamp with time zone");
+                    b.Property<string>("Category").IsRequired().HasMaxLength(30).HasColumnType("character varying(30)");
+                    b.Property<string>("Title").IsRequired().HasMaxLength(160).HasColumnType("character varying(160)");
+                    b.Property<string>("Type").IsRequired().HasMaxLength(30).HasColumnType("character varying(30)");
+                    b.Property<DateTime>("UpdatedAt").HasColumnType("timestamp with time zone");
+                    b.Property<Guid>("UserId").HasColumnType("uuid");
+                    b.HasKey("Id");
+                    b.HasIndex("UserId", "IsRead", "CreatedAt");
+                    b.ToTable("Notifications");
+                });
+
             modelBuilder.Entity("SaFit.Domain.Outfit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -637,6 +656,16 @@ namespace SaFit.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SaFit.Domain.Notification", b =>
+                {
+                    b.HasOne("SaFit.Domain.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("SaFit.Domain.UserClaim", b =>
                 {
                     b.Property<Guid>("Id")
@@ -987,6 +1016,8 @@ namespace SaFit.Infrastructure.Migrations
 
             modelBuilder.Entity("SaFit.Domain.Event", b =>
                 {
+                    b.Navigation("Notifications");
+
                     b.Navigation("Outfits");
                 });
 
