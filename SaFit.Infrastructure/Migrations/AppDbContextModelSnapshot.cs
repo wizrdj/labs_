@@ -1016,8 +1016,6 @@ namespace SaFit.Infrastructure.Migrations
 
             modelBuilder.Entity("SaFit.Domain.Event", b =>
                 {
-                    b.Navigation("Notifications");
-
                     b.Navigation("Outfits");
                 });
 
