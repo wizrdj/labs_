@@ -13,7 +13,7 @@ public class RegisterDtoValidator : AbstractValidator<RegisterDto>
             .NotEmpty()
             .EmailAddress()
             .MaximumLength(200)
-            .MustAsync(async (email, ct) => !await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == email.ToLower(), ct))
+            .MustAsync(async (email, ct) => !await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email.ToLower() == email.Trim().ToLower(), ct))
             .WithMessage("Email уже зарегистрирован.");
 
         RuleFor(x => x.Username)
