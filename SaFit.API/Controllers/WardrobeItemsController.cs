@@ -1,6 +1,9 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SaFit.API.Authorization;
+using SaFit.API.Realtime;
+using SaFit.Domain;
 using Swashbuckle.AspNetCore.Annotations;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
@@ -19,10 +22,13 @@ namespace SaFit.API.Controllers;
 public class WardrobeItemsController : ControllerBase
 {
     private readonly IWardrobeItemService _service;
+    private readonly INotificationService _notifications;
+    private Guid CurrentUserId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
 
-    public WardrobeItemsController(IWardrobeItemService service)
+    public WardrobeItemsController(IWardrobeItemService service, INotificationService notifications)
     {
         _service = service;
+        _notifications = notifications;
     }
 
     /// <summary>Список вещей с пагинацией, фильтрами, поиском и сортировкой.</summary>
@@ -74,6 +80,8 @@ public class WardrobeItemsController : ControllerBase
     public async Task<ActionResult<WardrobeItemResponseDto>> Create(CreateWardrobeItemDto dto)
     {
         var created = await _service.CreateAsync(dto);
+        await _notifications.CreateAsync(CurrentUserId, NotificationType.Success, "Новая вещь", "В гардероб добавлена новая вещь.", $"/wardrobeitems/{created.Id}", category: NotificationCategory.Wardrobe);
+        await _notifications.PublishWardrobeChanged(CurrentUserId, new { action = "created", id = created.Id });
         // 201 Created + заголовок Location на GET этой вещи
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
@@ -87,6 +95,7 @@ public class WardrobeItemsController : ControllerBase
     public async Task<ActionResult<WardrobeItemResponseDto>> Update(Guid id, UpdateWardrobeItemDto dto)
     {
         var updated = await _service.UpdateAsync(id, dto);
+        await _notifications.PublishWardrobeChanged(CurrentUserId, new { action = "updated", id });
         return Ok(updated);
     }
 
@@ -97,6 +106,7 @@ public class WardrobeItemsController : ControllerBase
     public async Task<IActionResult> Delete(Guid id)
     {
         await _service.DeleteAsync(id);
+        await _notifications.PublishWardrobeChanged(CurrentUserId, new { action = "deleted", id });
         return NoContent(); // 204
     }
 
