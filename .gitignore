@@ -506,3 +506,8 @@ DEFENSE_LAB5.md
 # Лаба 5: загруженные файлы и временные chunk-и
 SaFit.API/storage/
 SaFit.API/wwwroot/uploads/
+
+# Local configuration with secrets
+SaFit.API/appsettings.json
+SaFit.API/appsettings.Development.json
+.env
