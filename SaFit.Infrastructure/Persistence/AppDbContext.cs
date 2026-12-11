@@ -27,6 +27,7 @@ public class AppDbContext : DbContext, IAppDbContext
     // Лаба 5
     public DbSet<FileMetadata> Files => Set<FileMetadata>();
     public DbSet<OutfitAttachment> OutfitAttachments => Set<OutfitAttachment>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
