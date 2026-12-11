@@ -1,7 +1,10 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
 using SaFit.API.Authorization;
+using SaFit.API.Realtime;
+using SaFit.Domain;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
 using SaFit.Application.Interfaces;
@@ -20,11 +23,14 @@ public class OutfitsController : ControllerBase
 {
     private readonly IOutfitService _service;
     private readonly IAuthorizationService _authorization;
+    private readonly INotificationService _notifications;
+    private Guid CurrentUserId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
 
-    public OutfitsController(IOutfitService service, IAuthorizationService authorization)
+    public OutfitsController(IOutfitService service, IAuthorizationService authorization, INotificationService notifications)
     {
         _service = service;
         _authorization = authorization;
+        _notifications = notifications;
     }
 
     /// <summary>Лента образов (страница): фильтр по автору, поиск по подписи, сортировка.</summary>
@@ -55,6 +61,8 @@ public class OutfitsController : ControllerBase
     public async Task<ActionResult<OutfitResponseDto>> Create(CreateOutfitDto dto)
     {
         var created = await _service.CreateAsync(dto);
+        await _notifications.CreateAsync(CurrentUserId, NotificationType.Success, "Образ создан", "Новый образ сохранён в вашем профиле.", $"/outfits/{created.Id}", category: NotificationCategory.Social);
+        await _notifications.PublishOutfitChanged(CurrentUserId, new { action = "created", id = created.Id });
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
@@ -74,7 +82,9 @@ public class OutfitsController : ControllerBase
         var result = await _authorization.AuthorizeAsync(User, existing, Policies.ResourceOwner);
         if (!result.Succeeded) return Forbid();
 
-        return Ok(await _service.UpdateAsync(id, dto));
+        var updated = await _service.UpdateAsync(id, dto);
+        await _notifications.PublishOutfitChanged(CurrentUserId, new { action = "updated", id });
+        return Ok(updated);
     }
 
     /// <summary>Удалить образ: автор, Admin или Moderator (resource-based).</summary>
@@ -92,6 +102,7 @@ public class OutfitsController : ControllerBase
         if (!result.Succeeded) return Forbid();
 
         await _service.DeleteAsync(id);
+        await _notifications.PublishOutfitChanged(CurrentUserId, new { action = "deleted", id });
         return NoContent();
     }
 }
