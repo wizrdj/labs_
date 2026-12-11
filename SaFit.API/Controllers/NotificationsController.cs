@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SaFit.API.Realtime;
 using SaFit.Application.Interfaces;
+using SaFit.Domain;
 
 namespace SaFit.API.Controllers;
 
@@ -22,8 +23,8 @@ public sealed class NotificationsController : ControllerBase
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
         var q = _db.Notifications.AsNoTracking().Where(n => n.UserId == UserId);
         if (isRead.HasValue) q = q.Where(n => n.IsRead == isRead.Value);
-        if (!string.IsNullOrWhiteSpace(type) && Enum.TryParse<Domain.NotificationType>(type, true, out var parsedType)) q = q.Where(n => n.Type == parsedType);
-        if (!string.IsNullOrWhiteSpace(category) && Enum.TryParse<Domain.NotificationCategory>(category, true, out var parsedCategory)) q = q.Where(n => n.Category == parsedCategory);
+        if (!string.IsNullOrWhiteSpace(type) && Enum.TryParse<NotificationType>(type, true, out var parsedType)) q = q.Where(n => n.Type == parsedType);
+        if (!string.IsNullOrWhiteSpace(category) && Enum.TryParse<NotificationCategory>(category, true, out var parsedCategory)) q = q.Where(n => n.Category == parsedCategory);
         var total = await q.CountAsync(ct);
         var items = await q.OrderByDescending(n => n.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         return Ok(new { items, page, pageSize, total });
