@@ -26,6 +26,7 @@ public interface IAppDbContext
     // Лаба 5
     DbSet<FileMetadata> Files { get; }
     DbSet<OutfitAttachment> OutfitAttachments { get; }
+    DbSet<Notification> Notifications { get; }
 
     DatabaseFacade Database { get; }
 
