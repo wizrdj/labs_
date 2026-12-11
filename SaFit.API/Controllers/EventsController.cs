@@ -1,6 +1,9 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SaFit.API.Authorization;
+using SaFit.API.Realtime;
+using SaFit.Domain;
 using Swashbuckle.AspNetCore.Annotations;
 using SaFit.Application.Common;
 using SaFit.Application.DTOs;
@@ -19,10 +22,13 @@ namespace SaFit.API.Controllers;
 public class EventsController : ControllerBase
 {
     private readonly IEventService _service;
+    private readonly INotificationService _notifications;
+    private Guid CurrentUserId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
 
-    public EventsController(IEventService service)
+    public EventsController(IEventService service, INotificationService notifications)
     {
         _service = service;
+        _notifications = notifications;
     }
 
     /// <summary>Список мероприятий с пагинацией, фильтром по типу и диапазону дат, поиском и сортировкой.</summary>
@@ -67,6 +73,8 @@ public class EventsController : ControllerBase
     public async Task<ActionResult<EventResponseDto>> Create(CreateEventDto dto)
     {
         var created = await _service.CreateAsync(dto);
+        await _notifications.CreateAsync(CurrentUserId, NotificationType.Info, "Мероприятие создано", $"Добавлено мероприятие «{created.Title}».", $"/events/{created.Id}", category: NotificationCategory.System);
+        await _notifications.PublishEventChanged(CurrentUserId, new { action = "created", id = created.Id });
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
@@ -79,6 +87,7 @@ public class EventsController : ControllerBase
     public async Task<ActionResult<EventResponseDto>> Update(Guid id, UpdateEventDto dto)
     {
         var updated = await _service.UpdateAsync(id, dto);
+        await _notifications.PublishEventChanged(CurrentUserId, new { action = "updated", id });
         return Ok(updated);
     }
 
@@ -89,6 +98,7 @@ public class EventsController : ControllerBase
     public async Task<IActionResult> Delete(Guid id)
     {
         await _service.DeleteAsync(id);
+        await _notifications.PublishEventChanged(CurrentUserId, new { action = "deleted", id });
         return NoContent();
     }
 }
