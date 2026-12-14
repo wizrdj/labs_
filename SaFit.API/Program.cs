@@ -71,6 +71,10 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseMiddleware<SaFit.API.Middleware.ExceptionHandlingMiddleware>();
+
+// Serve the Lab 6 browser demo from wwwroot.
+app.UseDefaultFiles();
+app.UseStaticFiles();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
