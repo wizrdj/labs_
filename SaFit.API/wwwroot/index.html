@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f0e8">
+  <title>SaFit — Personal Style</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.7/dist/browser/signalr.min.js"></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/"><span class="brand-mark">S</span><span>SaFit</span></a>
+      <div class="side-caption">PERSONAL STYLE PLATFORM</div>
+      <nav class="side-nav">
+        <a class="nav-item active" href="#overview"><span class="nav-icon">◫</span>Обзор</a>
+        <a class="nav-item" href="#notifications"><span class="nav-icon">◉</span>Уведомления</a>
+        <a class="nav-item" href="#demo"><span class="nav-icon">＋</span>Демо лабораторной</a>
+        <a class="nav-item" href="#events"><span class="nav-icon">⌁</span>События SignalR</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="connection-card">
+          <span id="connectionDot" class="status-dot"></span>
+          <div><strong id="connectionText">Не подключено</strong><small>REALTIME STATUS</small></div>
+        </div>
+        <button id="logoutButton" class="logout-button hidden">Выйти из аккаунта <span>↗</span></button>
+        <div class="sidebar-foot">SAFIT · LAB 06</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title"><span class="eyebrow">YOUR DIGITAL WARDROBE</span><h1>Пространство стиля<span class="title-dot">.</span></h1></div>
+        <div class="profile-chip"><div id="userAvatar" class="avatar">S</div><div><strong id="userName">Гость</strong><small id="userEmail">Войдите в аккаунт</small></div></div>
+      </header>
+
+      <section id="loginSection" class="login-layout">
+        <div class="login-copy">
+          <span class="eyebrow">WELCOME TO SAFIT</span>
+          <h2>Стиль начинается<br>с <em>тебя.</em></h2>
+          <p>Личный кабинет SaFit с живыми уведомлениями, цифровым гардеробом и мгновенным обновлением данных.</p>
+          <div class="login-note"><span class="note-line"></span><span>LAB 06 — REALTIME NOTIFICATIONS</span></div>
+        </div>
+        <form id="loginForm" class="login-card">
+          <div class="card-overline">YOUR ACCOUNT</div>
+          <h3>С возвращением</h3>
+          <p class="muted">Войдите, чтобы продолжить.</p>
+          <label for="loginInput">Email или имя пользователя</label>
+          <input id="loginInput" name="login" autocomplete="username" placeholder="Например, matthew" required>
+          <label for="passwordInput">Пароль</label>
+          <input id="passwordInput" name="password" type="password" autocomplete="current-password" placeholder="Введите пароль" required>
+          <button class="button button-primary full-width" type="submit">Войти в SaFit <span>→</span></button>
+          <div id="loginMessage" class="message" role="status"></div>
+          <div class="secure-note"><span>◇</span> Защищённое подключение · JWT Authentication</div>
+        </form>
+      </section>
+
+      <section id="dashboard" class="hidden">
+        <section id="overview" class="hero-panel">
+          <div class="hero-content"><span class="eyebrow light-eyebrow">YOUR STYLE. YOUR SPACE.</span><h2>Добро пожаловать,<br><em id="welcomeName">в SaFit</em></h2><p>Все изменения гардероба и уведомления — в одном месте, в реальном времени.</p></div>
+          <div class="hero-art"><div class="hero-circle"></div><span class="hero-monogram">S</span><span class="hero-orbit orbit-one"></span><span class="hero-orbit orbit-two"></span></div>
+          <div class="hero-index">01 <span>/</span> 06</div>
+        </section>
+
+        <section class="stats-grid">
+          <article class="stat-card"><div class="stat-top"><span>УВЕДОМЛЕНИЯ</span><span class="stat-symbol">↗</span></div><strong id="totalCount">—</strong><p>Всего в аккаунте</p></article>
+          <article class="stat-card stat-highlight"><div class="stat-top"><span>ОЖИДАЮТ ВАС</span><span class="stat-symbol">✳</span></div><strong id="unreadCount">—</strong><p>Непрочитанные</p></article>
+          <article class="stat-card"><div class="stat-top"><span>СОЕДИНЕНИЕ</span><span class="stat-symbol">⌁</span></div><strong id="connectionStat">Offline</strong><p>SignalR · WebSocket</p></article>
+        </section>
+
+        <section class="workspace-grid">
+          <article id="notifications" class="surface notifications-surface">
+            <div class="section-head"><div><span class="eyebrow">LATEST ACTIVITY</span><h3>Уведомления</h3></div><button id="markAllButton" class="text-button">Прочитать все <span>→</span></button></div>
+            <div class="filter-tabs"><button class="filter-tab active" data-filter="all">Все</button><button class="filter-tab" data-filter="unread">Новые</button><button class="filter-tab" data-filter="read">Прочитанные</button></div>
+            <div id="notificationsList" class="notification-list"><div class="empty-state">Загрузка уведомлений…</div></div>
+          </article>
+
+          <div class="right-stack">
+            <article id="demo" class="surface demo-surface">
+              <div class="section-head"><div><span class="eyebrow">INTERACTIVE DEMO</span><h3>Проверить SignalR</h3></div><span class="demo-icon">✳</span></div>
+              <p class="surface-description">Создайте вещь в гардеробе. Сервер сохранит её и отправит уведомление через SignalR.</p>
+              <form id="wardrobeForm" class="demo-form">
+                <label for="itemColor">Цвет вещи</label><input id="itemColor" value="Синий" required>
+                <div class="form-two"><div><label for="itemCategory">Категория</label><select id="itemCategory"><option value="0">Верх</option><option value="1">Низ</option><option value="2">Верхняя одежда</option><option value="3">Обувь</option></select></div><div><label for="itemSeason">Сезон</label><select id="itemSeason"><option value="0">Зима</option><option value="1">Весна</option><option value="2" selected>Лето</option><option value="3">Осень</option></select></div></div>
+                <label for="itemFormality">Стиль</label><select id="itemFormality"><option value="0">Повседневный</option><option value="1">Smart</option><option value="2">Формальный</option></select>
+                <button class="button button-primary full-width" type="submit">＋ Создать тестовую вещь</button>
+              </form>
+              <div id="wardrobeMessage" class="message" role="status"></div>
+            </article>
+
+            <article id="events" class="surface events-surface">
+              <div class="section-head"><div><span class="eyebrow">LIVE CONNECTION</span><h3>Журнал событий</h3></div><span class="live-pill"><i></i> LIVE</span></div>
+              <div id="eventLog" class="event-log"><div class="empty-state compact">Здесь появятся события SignalR.</div></div>
+            </article>
+          </div>
+        </section>
+      </section>
+      <footer class="footer"><span>SAFIT © 2026</span><span>MADE FOR YOUR EVERYDAY STYLE</span><span>LABORATORY WORK № 6</span></footer>
+    </main>
+  </div>
+</body>
+</html>
